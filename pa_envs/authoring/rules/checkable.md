@@ -1,0 +1,8 @@
+ASK ONLY FOR WHAT THE GRADER CAN CHECK (lessons from audits of earlier batches; blueprints that break these are rejected later):
+1. The grader sees the end state of records, who was sent what, and the key facts a message carries. Never ask for an email subject line, a greeting, a wording or tone, an order of actions, "check first", or that a message must OMIT / leave out / not mention something.
+2. Every requirement in the instruction changes a record or a message. Drop anything that leaves no checkable trace: "without a note", "keep the original wording", "do not add remarks", "quietly", "first verify".
+3. Every fact a message must carry is named in the instruction in words that literally contain the value, or that point to the record field holding it. Do not ask for a "reason" or other free text that cannot be matched.
+4. Every argument of every record-creating call in the plan is literally stated in the instruction or in a seeded email / file / record, or follows from a stated rule and the seeded data with exactly one answer. This includes optional arguments: do not pass an optional argument the instruction does not determine.
+5. When a tool fills in a default actor / owner if the argument is omitted, the instruction says who the assistant acts as and the plan passes that person explicitly.
+6. Time conditions are unambiguous: give clock times and {day:X} days for windows and deadlines, never "within two hours", "soon" or "the same morning".
+7. Counts are fixed by the rule: say "one message per affected person" or "one per changed record" explicitly; never leave both readings open.

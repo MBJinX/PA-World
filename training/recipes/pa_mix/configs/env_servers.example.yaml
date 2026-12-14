@@ -1,0 +1,26 @@
+# Example spec for launch_env_servers.py. Each environment starts `procs` processes in its own venv; ports are
+# assigned consecutively starting from `port`.
+# Keep the ports outside the system ephemeral port range 32768-60999 (a port there may already be taken: Errno 98).
+# When the servers are up, the server table {env: [base_url, ...]} is written (--out); for training, PA_ENV_SERVERS
+# points to it.
+host: 127.0.0.1
+envs:
+  toy_kv:
+    python: python3                      # interpreter of this environment's venv
+    procs: 2
+    port: 12000
+  # The task pool of this repository (event-driven, static and model-written tasks). The pool server loads
+  # <root>/tasks/*.jsonl and <root>/capabilities/ for every root in PA_WORLD_EVOLVE_ROOTS (several roots: separate them
+  # with ":"). Uncomment and set the two paths:
+  # are_evolve:
+  #   python: /path/to/.venv/bin/python   # an interpreter with the ARE package (the one from the quick start)
+  #   procs: 20                           # we used one process per task of a training batch
+  #   port: 12100
+  #   module: pa_envs.evolve.pool_server
+  #   max_sessions: 8
+  #   idle_timeout: 1.0e9                 # long episodes: never reap a session for being idle
+  #   env_vars:
+  #     PA_WORLD_EVOLVE_ROOTS: /path/to/pa-world/outputs/evolve/train_pool   # holds tasks/*.jsonl; must be under outputs/evolve/
+  #     PA_POOL_TOOLS: task               # protocol v3: the tool list is trimmed per task
+  #     PYTHONHASHSEED: "0"
+  #     CUDA_VISIBLE_DEVICES: ""

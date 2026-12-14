@@ -1,0 +1,104 @@
+"""Generate tasks for the {{App}} plugin and run the quality gate on each of them.
+
+    python gen_{{app}}.py --out runs/{{app}}_tasks
+
+Writes <out>/tasks.jsonl (event-driven tasks), <out>/all.jsonl (each task plus its static control version) and
+<out>/gate.jsonl (one gate row per task). Exit status is non-zero if any task fails the gate:
+  gate 1  the reference policy scores 1, doing nothing scores 0, replaying the same actions gives the same world
+  gate 3  counter-example tests: one unrequested extra action and every counter-example of the task score 0
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+from pa_envs.live import tasks as LT
+from pa_envs.live.registry import load_plugin
+from pa_envs.live.tasks import Builder
+
+HERE = Path(__file__).resolve().parent
+APP = load_plugin(str(HERE / "{{app}}_app.py"))     # same module object that PA_LIVE_PLUGINS=<this path> loads
+
+PREFIX = "{{app}}"
+GEN_VERSION = "{{app}}-0.1"                          # bump when the generator changes what it emits
+
+
+def _builder(name: str, idx: int, days: int) -> Builder:
+    knobs = {"days": days, "noise_per_day": 1, "threads": [], "conflict": 0.0, "traps": 0.0}
+    tid = f"{PREFIX}/{name}_{idx:03d}"
+    b = Builder(tid, "{{app}}", "dev", knobs, 0, rng_key=tid)
+    for d in range(b.days):
+        b._ev("day", "day", b.T(d, "08:00"))
+    return b
+
+
+def _finish(b: Builder) -> tuple[dict, dict]:
+    dyn, sta = LT.assemble(b)
+    for t in (dyn, sta):
+        t["split"] = "dev"
+        t["meta"]["source"] = f"{{App}} plugin ({GEN_VERSION})"
+    return dyn, sta
+
+
+def build_all() -> list[tuple[dict, dict]]:
+    """TODO: extend. Mix your thread with built-in ones (LT.th_dinner, LT.th_cover, ...) to get multi-thread days."""
+    out = []
+    b = _builder("ok", 0, 1)
+    APP.th_{{app}}(b, "t1", 0, "ok", k=0)
+    LT.add_noise(b, 1)
+    out.append(_finish(b))
+    b = _builder("retry", 1, 1)
+    APP.th_{{app}}(b, "t1", 0, "retry", k=1)
+    LT.add_noise(b, 1)
+    out.append(_finish(b))
+    b = _builder("with_dinner", 2, 1)
+    APP.th_{{app}}(b, "t1", 0, "ok", k=2)
+    LT.th_dinner(b, "t2", 0, "offer_ok")                 # a built-in thread: book a table, the venue answers later
+    LT.add_noise(b, 2)
+    out.append(_finish(b))
+    b = _builder("retry_two_days", 3, 2)
+    APP.th_{{app}}(b, "t1", 1, "retry", k=3)
+    LT.th_cover(b, "t2", 0, "second_yes", trap=False)    # a built-in thread: find someone to cover a shift
+    LT.add_noise(b, 1)
+    out.append(_finish(b))
+    return out
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--out", required=True)
+    a = ap.parse_args(argv)
+    from pa_envs.gates.live_gate import gate_one
+    out = Path(a.out)
+    out.mkdir(parents=True, exist_ok=True)
+    rows = []
+    with open(out / "tasks.jsonl", "w", encoding="utf-8") as f, open(out / "all.jsonl", "w", encoding="utf-8") as fa:
+        for dyn, sta in build_all():
+            gates = [gate_one(t) for t in (dyn, sta)]
+            for t, g in zip((dyn, sta), gates):
+                # protocol v3 gives each episode max(30, 2 x (reference tool calls + wake-ups) + 10) turns
+                t["meta"]["gold_n_actions"] = g["gold_n"]
+            f.write(json.dumps(dyn, ensure_ascii=False) + "\n")
+            for t, g in zip((dyn, sta), gates):
+                fa.write(json.dumps(t, ensure_ascii=False) + "\n")
+                rows.append({"task_id": t["task_id"], "g1": g["g1"], "g1_why": g["g1_why"], "g3": g["g3"],
+                             "g3_why": g["g3_why"], "n_counter_examples": g["g3_detail"]["n_negatives"],
+                             "n_scoring_zero": g["g3_detail"]["n_zero"],
+                             "by_category": g["g3_detail"]["by_category"], "reference_steps": g["gold_n"]})
+    with open(out / "gate.jsonl", "w", encoding="utf-8") as f:
+        for r in rows:
+            f.write(json.dumps(r, ensure_ascii=False) + "\n")
+    fails = [r for r in rows if r["g1"] != "pass" or r["g3"] != "pass"]
+    print(json.dumps({"tasks": len(rows), "gate1_pass": sum(r["g1"] == "pass" for r in rows),
+                      "gate3_pass": sum(r["g3"] == "pass" for r in rows),
+                      "counter_examples": sum(r["n_counter_examples"] for r in rows),
+                      "scoring_zero": sum(r["n_scoring_zero"] for r in rows), "fails": fails},
+                     ensure_ascii=False, indent=1))
+    return 0 if not fails else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

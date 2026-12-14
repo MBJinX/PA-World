@@ -1,0 +1,31 @@
+{
+ "new_task_share": 0.2,
+ "rollouts_per_candidate": 4,
+ "keep_pass_rate": [0.25, 0.75],
+ "near_miss_progress": 0.7,
+ "focus_from_failed_checks": {
+  "restraint": ["collateral"],
+  "comms": ["notice", "tell_user"],
+  "pick": ["should_create", "should_modify", "other"]
+ },
+ "focus_floor": 0.15,
+ "harder_when_pass_rate_at_least": 0.7,
+ "focus_brief": {
+  "restraint": {
+   "name": "avoiding collateral edits and ignoring near-miss requests",
+   "app": "many look-alike records with subtle status / date / category / owner distinctions, where only a narrow subset matches the user's rule and touching a non-matching record is an error"
+  },
+  "comms": {
+   "name": "telling exactly the right people exactly the right values",
+   "app": "multi-party assignments / bookings / schedules where each revision affects distinct people and each of them must be told their own values, without contacting unaffected people"
+  },
+  "pick": {
+   "name": "selecting the right record and replacement among near-duplicates",
+   "app": "richly attributed candidates / slots / versions with explicit quotas, priorities, dates and tie-break fields, so that selecting the single valid one requires checking two conditions plus a tie-break"
+  }
+ },
+ "default_rules": ["clarity", "checkable"],
+ "exclude_domains_file": "",
+ "domain_similarity_max": 0.5,
+ "never_read": ["outputs/eval", "holdout", "sealed"]
+}

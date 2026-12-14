@@ -1,0 +1,29 @@
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+jobs:
+  green:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -e ".[test]"
+      - name: tasks judge correctly (reference 1, no-op 0, counter-examples 0)
+        run: |
+          python -m pa_envs.cli selfcheck --tasks data/dev/live_dev.jsonl
+          python -m pa_envs.cli selfcheck --tasks data/starter/starter_v0_are.jsonl
+      - name: unit tests
+        run: python -m pytest -q pa_envs/live/tests pa_envs/scenarios/are_pa/tests tests
+      - name: training recipe tests (the ones that need no torch, verl or tokenizer; the rest skip)
+        run: python -m pytest -q training/recipes/pa_mix/tests
+      - name: no built-in app, event kind or check changed in place
+        run: python -W ignore -m pa_envs.live.registry lock --check
+      - name: public development set regenerates byte for byte
+        run: |
+          python scripts/make_dev_set.py --out /tmp/live_dev.jsonl > /dev/null
+          cmp /tmp/live_dev.jsonl data/dev/live_dev.jsonl

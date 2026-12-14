@@ -1,0 +1,575 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PA-World · Authoring</title><link rel="icon" href="assets/logo.svg"><style>body{margin:auto;max-width:920px;padding:42px 5vw;color:#19243a;font:16px/1.65 system-ui;overflow-wrap:anywhere}
+a{color:#245e83;text-underline-offset:3px}h1,h2,h3{font-family:Georgia,serif;line-height:1.15}h1{font-size:clamp(38px,5vw,58px)}h2{margin-top:2em}
+pre,table{display:block;overflow:auto;padding:14px;background:#f6f8ff;border-radius:10px}td,th{padding:6px;text-align:left}img{max-width:100%}nav a{white-space:nowrap}</style>
+<nav><a href="index.html">← PA-World</a>　<a href="architecture.html">Architecture</a>　<a href="authoring.html">Task authoring</a>　<a href="protocol_v3.html">Protocol</a>　<a href="results.html">Results</a></nav><h1 id="letting-a-model-write-tasks">Letting a model write tasks</h1>
+<p>PA-World tasks do not have to be written by hand. A language model can write them, and the environment keeps the
+model honest: the model only writes a <em>blueprint</em> (what is in the world, what the user says, one correct sequence
+of tool calls), the environment <strong>executes</strong> that sequence to obtain the reference trajectory, <strong>derives the
+grader</strong> from the state the sequence leaves behind, and a mechanical <strong>quality gate</strong> decides whether the task
+enters the pool. The model never writes a grader and never grades.</p>
+<p>This page covers the command (<code>python -m pa_envs.cli author</code>), the prompt and how to change it, how to feed
+training results back into authoring, and what in the procedure is a choice you are free to change.</p>
+<ul>
+<li><a href="#try-it-offline">Try it offline</a></li>
+<li><a href="#how-a-task-is-made">How a task is made</a></li>
+<li><a href="#the-prompt-and-how-to-change-it">The prompt, and how to change it</a></li>
+<li><a href="#using-a-real-model">Using a real model</a></li>
+<li><a href="#new-apps">New apps</a></li>
+<li><a href="#closing-the-loop-with-training">Closing the loop with training</a></li>
+<li><a href="#what-you-can-change">What you can change</a></li>
+<li><a href="#keeping-test-sets-out-of-it">Keeping test sets out of it</a></li>
+<li><a href="#handing-the-job-to-a-coding-agent">Handing the job to a coding agent</a></li>
+<li><a href="#appendix-design-brief-for-event-driven-tasks">Appendix: design brief for event-driven tasks</a></li>
+</ul>
+<h2 id="try-it-offline">Try it offline</h2>
+<p>No model and no network are needed: <code>--mock</code> answers from canned replies, so you can watch the whole path once.</p>
+<pre><code class="language-bash">python -m pa_envs.cli author rules                       # the rule packs that can be put into the prompt
+python -m pa_envs.cli author tasks --goal &quot;two-step task: schedule a meeting and send a notice&quot; \
+    --n 4 --min-writes 2 --mock --out runs/author_demo
+python -m pa_envs.cli selfcheck --tasks runs/author_demo/accepted.jsonl
+</code></pre>
+<p>The canned reply holds four blueprints, one of them wrong on purpose. Three tasks compile and pass the gate; the
+fourth is rejected with the reason <code>check_contradicts_gold</code>. <code>runs/author_demo/</code> then contains:</p>
+<table>
+<thead>
+<tr>
+<th>File</th>
+<th>Content</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>specs.json</code></td>
+<td>the blueprints as the model wrote them</td>
+</tr>
+<tr>
+<td><code>tasks.jsonl</code></td>
+<td>the blueprints that compiled into tasks</td>
+</tr>
+<tr>
+<td><code>compile_rejected.jsonl</code></td>
+<td>the ones that did not, each with the error that was sent back to the model</td>
+</tr>
+<tr>
+<td><code>accepted.jsonl</code></td>
+<td>the tasks that passed the gate; this is the file to evaluate or train on</td>
+</tr>
+<tr>
+<td><code>rejected/</code></td>
+<td>every rejected task with its reasons</td>
+</tr>
+<tr>
+<td><code>llm_logs/</code></td>
+<td>every prompt and reply (the API key is never written)</td>
+</tr>
+</tbody>
+</table>
+<p>Accepted tasks also enter the local pool <code>outputs/evolve/pool/</code>; later <code>author</code> calls see them and the apps they
+use. Delete that directory to start over.</p>
+<h2 id="how-a-task-is-made">How a task is made</h2>
+<ol>
+<li><strong>Blueprint.</strong> The model receives the goal, the rule packs, the blueprint format with its hard rules, one
+   example and the list of tools, and replies with JSON blueprints: entities to add to a random background world,
+   the user's instruction, and the reference chain of tool calls.</li>
+<li><strong>Compile.</strong> <code>pa_envs/evolve/compile.py</code> builds the world, runs the reference chain and records what changed.
+   The checks are derived from that change: the records created, modified and removed, who was sent what, key
+   facts in free text, and "nothing else was touched". A blueprint is rejected here when the chain fails, when a
+   value the chain writes is not stated in the instruction or findable in the world, or when the instruction and
+   the chain disagree. The error goes back to the model for one repair round; a blueprint that still fails stays
+   rejected.</li>
+</ol>
+<p>The compiler leans towards a lenient grader, never a stricter one. A fact that a message must carry
+   (<code>content_regex</code> in the blueprint) is kept only when the compiler can tie it to what the instruction asks that
+   message to say; the ones it could not tie are dropped and listed in <code>meta.unstated_regex_dropped</code> of the task.
+   Such a message is then checked for its recipient and its count, not for its wording. Look at that field when
+   the wording matters to you.
+3. <strong>Gate.</strong> Every compiled task must pass, in this order:</p>
+<table>
+<thead>
+<tr>
+<th>Check</th>
+<th>A task is rejected when</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>static</td>
+<td>it has no check, too few state-changing steps, or repeats a task that already exists</td>
+</tr>
+<tr>
+<td>reference replay</td>
+<td>the reference chain does not score 1, or two fresh replays (one in a new process) disagree</td>
+</tr>
+<tr>
+<td>no-op</td>
+<td>doing nothing scores 1</td>
+</tr>
+<tr>
+<td>counter-examples</td>
+<td>a perturbed argument, a half-finished chain, an unrelated extra write or a duplicated write still scores 1</td>
+</tr>
+<tr>
+<td>blind solve (needs a real model)</td>
+<td>the model, told nothing about how the task was written, fails <strong>and</strong> the reference replay is judged wrong too</td>
+</tr>
+<tr>
+<td>audit (<code>--audit</code>, needs a real model)</td>
+<td>a reviewing model finds a check that no sentence of the instruction asks for, or a requirement that cannot be verified or solved</td>
+</tr>
+</tbody>
+</table>
+<p>A counter-example test is a deliberately wrong behaviour that the grader must reject: a step left out, a wrong
+   argument, a wrong final state.</p>
+<p>What the gate cannot see is a grader that is too strict: a task done right in an unexpected way and judged
+wrong. The blind solve records such suspects in the gate summary without rejecting them (<code>model_too_weak</code>); read
+a sample of those trajectories before you train on a new kind of task.</p>
+<h2 id="the-prompt-and-how-to-change-it">The prompt, and how to change it</h2>
+<p><code>--print-prompt</code> prints the exact messages and calls nothing:</p>
+<pre><code class="language-bash">python -m pa_envs.cli author tasks --goal &quot;move one of several similar meetings&quot; --n 5 --focus pick --print-prompt
+</code></pre>
+<p>The prompt is assembled from fixed parts and from <strong>rule packs</strong>:</p>
+<table>
+<thead>
+<tr>
+<th>Part</th>
+<th>Where it lives</th>
+<th>Change it by</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>role and ground rules</td>
+<td><code>SYSTEM</code> in <code>pa_envs/evolve/op_targeted_tasks.py</code></td>
+<td>editing the code (rarely needed)</td>
+</tr>
+<tr>
+<td>goal</td>
+<td><code>--goal</code></td>
+<td>saying what the tasks should exercise</td>
+</tr>
+<tr>
+<td>rule packs</td>
+<td><code>pa_envs/authoring/rules/*.md</code></td>
+<td><code>--rules a,b,c</code>, <code>--focus</code>, <code>--harder</code>, or your own files</td>
+</tr>
+<tr>
+<td>blueprint format, hard rules R1-R11</td>
+<td>docstring of <code>pa_envs/evolve/compile.py</code></td>
+<td>it is the compiler's contract; change it together with the compiler</td>
+</tr>
+<tr>
+<td>tool list</td>
+<td>built from the apps in the environment</td>
+<td>adding apps</td>
+</tr>
+</tbody>
+</table>
+<p>A rule pack is a plain text file with one block of instructions. The packs you name are appended to the prompt
+word for word, in the order given. The ones shipped here are the rules that survived our own runs: each line is
+there because a batch of generated tasks was rejected for breaking it.</p>
+<table>
+<thead>
+<tr>
+<th>Pack</th>
+<th>Use it to</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>clarity</code></td>
+<td>stop instructions that can be read two ways (default)</td>
+</tr>
+<tr>
+<td><code>checkable</code></td>
+<td>stop requirements that leave no trace a grader could check (default)</td>
+</tr>
+<tr>
+<td><code>conflicts</code></td>
+<td>make the model design traps first: conflicting sources, version traps, rules stored elsewhere, look-alikes, limits</td>
+</tr>
+<tr>
+<td><code>focus_restraint</code></td>
+<td>aim a batch at leaving look-alike records alone</td>
+</tr>
+<tr>
+<td><code>focus_comms</code></td>
+<td>aim a batch at telling the right people the right values</td>
+</tr>
+<tr>
+<td><code>focus_pick</code></td>
+<td>aim a batch at choosing the right record among near-duplicates</td>
+</tr>
+<tr>
+<td><code>harder</code></td>
+<td>ask for clearly harder tasks: many records, per-record rules</td>
+</tr>
+<tr>
+<td><code>app_rules</code>, <code>app_search</code>, <code>app_preconditions</code></td>
+<td>tasks on a generated app: its own state machine, search among near-misses, preconditions</td>
+</tr>
+</tbody>
+</table>
+<p>To change what the model is told, do not edit the package. Copy the directory and point the command at it, or pass
+a file of your own as a pack:</p>
+<pre><code class="language-bash">cp -r pa_envs/authoring/rules my_rules &amp;&amp; $EDITOR my_rules/clarity.md
+python -m pa_envs.cli author tasks --goal &quot;...&quot; --rules-dir my_rules --rules clarity,checkable,my_rules/house_style.md
+</code></pre>
+<p>Without <code>--rules</code> the packs named in <code>default_rules</code> of the strategy file are used. <code>--focus pick</code> adds
+<code>focus_pick</code>, <code>--harder</code> adds <code>harder</code>.</p>
+<p>Two things to keep in mind when you write a pack. It must only ask for what the blueprint format can express: a
+field the compiler does not know is ignored without a warning. And when two packs disagree, the model has to
+guess; state each rule once.</p>
+<h2 id="using-a-real-model">Using a real model</h2>
+<p>Any OpenAI-compatible or Anthropic-style endpoint works. The key is read from an environment variable whose
+<em>name</em> you pass.</p>
+<pre><code class="language-bash">export MY_KEY=...
+python -m pa_envs.cli author tasks \
+    --goal &quot;The user asks to move or cancel one of several similar calendar events and to tell the people affected; the right event follows from a rule the user states.&quot; \
+    --n 10 --min-writes 2 --focus pick \
+    --base-url https://&lt;host&gt;/v1 --model &lt;model&gt; --api-key-env MY_KEY --max-tokens 16000 \
+    --out runs/author_pick
+</code></pre>
+<p>Ask for 10 to 20 blueprints per call; longer replies are more often cut off or malformed. Expect part of every
+batch to be rejected: that is the gate working. Read <code>rejected/</code> after the first batch of a new goal; when many
+tasks fail for the same reason, the fix is usually one more sentence in a rule pack.</p>
+<p><strong>The blind solve.</strong> With a real model the gate lets a model attempt every task once, from the instruction and
+the tools alone. By default that is the authoring model. Its attempts are written to <code>blind/blind_rows.json</code>,
+and the summary the command prints has one verdict per task:</p>
+<table>
+<thead>
+<tr>
+<th>Verdict</th>
+<th>Meaning</th>
+<th>What happens to the task</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>solved</code></td>
+<td>the attempt passed</td>
+<td>kept</td>
+</tr>
+<tr>
+<td><code>model_too_weak</code></td>
+<td>the attempt failed, the reference chain passes</td>
+<td>kept; read the attempt before you believe the name</td>
+</tr>
+<tr>
+<td><code>task_broken</code></td>
+<td>the attempt failed and the reference chain fails too</td>
+<td>rejected</td>
+</tr>
+<tr>
+<td><code>blind_error</code></td>
+<td>every request of the attempt failed (the endpoint, not the task)</td>
+<td>kept, not counted</td>
+</tr>
+</tbody>
+</table>
+<p>The blind solve needs tool calling, and it is the slow part: one episode per task. Before it starts, the command
+sends one small tool-calling request and stops with a message if no answer comes back, instead of waiting through
+the retries of every task. Three switches:</p>
+<table>
+<thead>
+<tr>
+<th>Switch</th>
+<th>Use it when</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>--solver-base-url</code>, <code>--solver-model</code>, <code>--solver-api-key-env</code></td>
+<td>another model should attempt the tasks, for instance the one you are going to train, served locally</td>
+</tr>
+<tr>
+<td><code>--tools-via-responses</code></td>
+<td>the endpoint stalls on chat/completions requests that carry tools and wants the Responses API for them (tools are sent non-strict, so optional arguments stay optional)</td>
+</tr>
+<tr>
+<td><code>--no-blind</code></td>
+<td>you only want the mechanical gate now; nothing else changes</td>
+</tr>
+</tbody>
+</table>
+<p><code>model_too_weak</code> only says that the attempt failed while the reference chain passes. The cause can be the model,
+a grader stricter than the instruction, or the interface. Open <code>blind/blind_rows.json</code> and read the calls. When
+several tasks fail on the same tool with the same error, it is not the tasks. Our own first batch is the example:
+six blueprints, six compiled, six passed the mechanical gate, three solved blind. The three failures were one
+error: on the Responses route the endpoint treated every tool as strict, which makes all arguments required, so
+the model filled the optional <code>attachment_path</code> of <code>send_message</code> with an empty string and every text message
+was refused. With non-strict tools the same three tasks were solved.</p>
+<h2 id="new-apps">New apps</h2>
+<p><code>author app</code> asks the model for a whole new app: a small pure-Python module with its own records, states and
+tools, plus companion tasks that use it.</p>
+<pre><code class="language-bash">python -m pa_envs.cli author app --describe &quot;Reminders: set, list, change and delete reminders&quot; \
+    --n-tasks 12 --min-tasks 8 --mock --out runs/author_app_demo
+</code></pre>
+<p>The module is audited statically before it is ever imported (standard library only, no randomness or clock of
+its own, no file or network access, typed and documented parameters), then smoke-tested: every write tool must
+change state, read tools must not, unknown arguments must be refused. The app is accepted only when at least
+<code>--min-tasks</code> companion tasks pass the gate, and only if the tasks that already exist are judged exactly as
+before with the new app installed. The contract the model is given is <code>SYSTEM</code> in
+<code>pa_envs/evolve/op_add_capability.py</code>.</p>
+<p>Apps made this way answer at once. An app whose answers arrive later, or that sends events on its own, is a
+plugin written in code: see "Job: add an app" in <a href="https://github.com/MBJinX/PA-World/blob/main/AGENTS.md"><code>AGENTS.md</code></a>.</p>
+<h2 id="closing-the-loop-with-training">Closing the loop with training</h2>
+<p>The steps below are one round of "train, look at what failed, write new tasks, choose, train again". Each step is
+one command; nothing runs them for you, so you can stop, look and change course between any two.</p>
+<pre><code class="language-bash"># 1. train for a while (training/README.md), keeping the rollout dumps
+
+# 2. summarise what failed, from training rollouts only. --seg &lt;name&gt; is the run in runs/train/&lt;name&gt;/run
+#    (the layout of training/recipes/pa_mix/run_grpo.sh; set PA_TRAIN_ROOT when your runs live elsewhere)
+python training/tools/train_stats.py --seg &lt;name&gt; --pack &lt;tasks.jsonl it trained on&gt; --out runs/r1/stats.json
+
+# 3. where to aim: weights of the focus classes, and whether to raise the difficulty
+python -m pa_envs.cli author plan --stats runs/r1/stats.json
+
+# 4. write: new app domains, apps, tasks
+python -m pa_envs.cli author domains --stats runs/r1/stats.json --n 6 --exclude-file my_reserved.txt \
+    --base-url ... --model ... --api-key-env MY_KEY --out runs/r1/domains.json
+python -m pa_envs.cli author app   --describe &quot;&lt;desc of one chosen domain&gt;&quot; --base-url ... --out runs/r1/app_1
+python -m pa_envs.cli author tasks --goal &quot;...&quot; --focus restraint --base-url ... --out runs/r1/tasks_1
+
+# 5. let the current checkpoint try every candidate a few times
+python -m pa_envs.cli eval --tasks runs/r1/candidates.jsonl --base-url &lt;checkpoint endpoint&gt;/v1 --model &lt;name&gt; \
+    --k 4 --out runs/r1/probe
+
+# 6. keep the candidates it sometimes solves; set the rest aside
+python -m pa_envs.cli author select --run runs/r1/probe --tasks runs/r1/candidates.jsonl --n 16 --out runs/r1/sel
+
+# 7. next round = mostly old tasks drawn blind + the selected new ones
+python -m pa_envs.cli author mix --old &lt;old task file&gt; --new runs/r1/sel/picked.jsonl --size 80 \
+    --used runs/used_ids.txt --salt r2 --out runs/r2/tasks.jsonl
+</code></pre>
+<p><code>runs/r1/candidates.jsonl</code> is the concatenation of the <code>accepted.jsonl</code> files of step 4.</p>
+<ul>
+<li><code>plan</code> maps the kinds of checks that failed in training to three focus classes (<code>restraint</code>, <code>comms</code>, <code>pick</code>)
+  and splits the next batch in proportion, with a floor so that no class disappears.</li>
+<li><code>select</code> sorts candidates by how much the checkpoint can learn from them: tasks it solves some of the time come
+  first, most informative first; tasks it never solves are set aside for a later round, the near misses ahead of
+  the hopeless ones; tasks it always solves go to a spare list.</li>
+<li><code>mix</code> draws the old tasks by a hash of their ids and skips those already used. Nothing about how the model did
+  on an old task enters the draw.</li>
+</ul>
+<h2 id="what-you-can-change">What you can change</h2>
+<p>Everything in this section is a choice we made, not a requirement of the environment. The defaults are what the
+runs reported in <a href="results.html"><code>results.md</code></a> used. Copy <code>pa_envs/authoring/strategy.json</code>, change a value, and pass
+<code>--strategy my_strategy.json</code>; an unknown key is an error, so a typo cannot go unnoticed.</p>
+<table>
+<thead>
+<tr>
+<th>Key</th>
+<th>Default</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>new_task_share</code></td>
+<td><code>0.2</code></td>
+<td>share of each round that is new tasks; the rest is drawn from old tasks</td>
+</tr>
+<tr>
+<td><code>rollouts_per_candidate</code></td>
+<td><code>4</code></td>
+<td>episodes a candidate needs before <code>select</code> will judge it</td>
+</tr>
+<tr>
+<td><code>keep_pass_rate</code></td>
+<td><code>[0.25, 0.75]</code></td>
+<td>candidates inside this pass-rate window are kept; below is "too hard, try later", above is "too easy, spare"</td>
+</tr>
+<tr>
+<td><code>near_miss_progress</code></td>
+<td><code>0.7</code></td>
+<td>a never-solved candidate with at least this mean progress counts as a near miss and may fill the round</td>
+</tr>
+<tr>
+<td><code>focus_from_failed_checks</code></td>
+<td>three classes</td>
+<td>which failed-check classes feed which focus class; add, remove or rename classes here</td>
+</tr>
+<tr>
+<td><code>focus_floor</code></td>
+<td><code>0.15</code></td>
+<td>least weight a focus class gets</td>
+</tr>
+<tr>
+<td><code>harder_when_pass_rate_at_least</code></td>
+<td><code>0.7</code></td>
+<td>training pass rate from which <code>plan</code> suggests <code>--harder</code></td>
+</tr>
+<tr>
+<td><code>focus_brief</code></td>
+<td>text</td>
+<td>how each focus class is described to the model when it proposes app domains</td>
+</tr>
+<tr>
+<td><code>default_rules</code></td>
+<td><code>clarity</code>, <code>checkable</code></td>
+<td>rule packs used when <code>--rules</code> is not given</td>
+</tr>
+<tr>
+<td><code>exclude_domains_file</code></td>
+<td>empty</td>
+<td>file of reserved terms for <code>author domains</code></td>
+</tr>
+<tr>
+<td><code>domain_similarity_max</code></td>
+<td><code>0.5</code></td>
+<td>word overlap above which a proposed domain counts as a copy of an existing one</td>
+</tr>
+<tr>
+<td><code>never_read</code></td>
+<td>paths</td>
+<td>a statistics file that mentions one of these is refused</td>
+</tr>
+</tbody>
+</table>
+<p>Three more choices live outside that file:</p>
+<ul>
+<li><strong>How often to refresh.</strong> We refreshed every 20 training steps. That is simply how long you train between two
+  rounds of the loop above.</li>
+<li><strong>What the model is told.</strong> The rule packs, described above.</li>
+<li><strong>What "old tasks" are.</strong> We drew them from the task families the model had been training on, by hash, never
+  twice. <code>mix --old</code> takes any task file.</li>
+</ul>
+<p>What we saw when we moved these, in case it saves you a run (details and numbers in <a href="results.html"><code>results.md</code></a>):</p>
+<table>
+<thead>
+<tr>
+<th>Setting</th>
+<th>What happened</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Fixed pool (no new tasks)</td>
+<td>close to the best average score, but late in training about half the pool was solved every time and bought no learning signal, and one habit (sending the user an empty message) grew step by step</td>
+</tr>
+<tr>
+<td>Hard-Only (new hard tasks only, small model)</td>
+<td>the model failed nearly all of them and learned nothing; tasks failed by a small margin worked far better than tasks failed outright</td>
+</tr>
+<tr>
+<td>Hard-Only (new hard tasks only, larger models)</td>
+<td>scores on the trained task types rose while older task types and unseen apps fell</td>
+</tr>
+<tr>
+<td>Mixed-Evolving (80% old + 20% harder new tasks each round)</td>
+<td>the setting we kept</td>
+</tr>
+</tbody>
+</table>
+<h2 id="keeping-test-sets-out-of-it">Keeping test sets out of it</h2>
+<p>A model that writes training tasks must not learn what the test tasks look like. Three rules, each enforced by
+the code where it can be:</p>
+<ol>
+<li><strong>Authoring reads training rollouts only.</strong> <code>plan</code> and <code>domains</code> accept only the aggregate file of
+   <code>train_stats.py</code>: counts and rates per app and per class of check, with no task text and no transcripts. They
+   refuse a file whose source is not training rollouts or that mentions a path listed under <code>never_read</code>.</li>
+<li><strong>Reserve the domains of your test sets.</strong> List them in a file (format:
+   <code>pa_envs/authoring/exclude_domains.example.txt</code>) and pass it to <code>author domains</code>. The terms are shown to the
+   model as reserved, and a proposal that contains one is rejected. The file shipped here holds placeholders
+   only; it is not the list used for the reported runs.</li>
+<li><strong>Check before you train.</strong> No task id and no user message of a training file may appear in a test file. For
+   generated tasks also compare the instructions for near-duplicates.</li>
+</ol>
+<p><code>select</code> does read evaluation output, but only runs of the <em>candidate training tasks</em> under the current
+checkpoint. Never point it at a run on a test set.</p>
+<p>What we did ourselves: the sealed test sets were never read by any authoring step. In the last of our runs the
+split between kinds of new tasks also used failure shares on a development set drawn from the same generators as
+the training tasks, next to the training rollouts. If you keep such a development set, treat every number on it
+as used up.</p>
+<h2 id="handing-the-job-to-a-coding-agent">Handing the job to a coding agent</h2>
+<p>Claude Code, Codex and similar agents can run this loop: every step is a command with a clear result. Start the
+agent in the repository root, where <code>AGENTS.md</code> is, and say what you want and what must not happen.
+Two prompts that work:</p>
+<blockquote>
+<p>Read docs/authoring.md. Write 30 tasks about rescheduling with look-alike events, using the model at
+https://<host>/v1 (model <name>, key in $MY_KEY). Use the packs clarity, checkable and focus_pick. After the
+first batch read the rejected tasks, and if one reason dominates, propose a one-sentence addition to a copy of
+the rule pack and show me the diff before you use it. Stop when 30 tasks are accepted and selfcheck passes on
+them. Do not edit anything under pa_envs/.</p>
+<p>Read docs/authoring.md and training/README.md. The run in <dir> has finished 20 steps. Do one round of the loop:
+stats, plan, two new apps, 40 candidate tasks, probe with the checkpoint served at <url>, select 16, mix into a
+round of 80. Reserved terms are in my_reserved.txt. Never read anything under runs/test_*. Report the numbers of
+each step and stop before training.</p>
+</blockquote>
+<p>What the agent must hand back is listed in <code>AGENTS.md</code> under "Job: let a model write tasks".</p>
+<h2 id="appendix-design-brief-for-event-driven-tasks">Appendix: design brief for event-driven tasks</h2>
+<p><code>author tasks</code> compiles blueprints whose actions happen within one session; event-driven families with scheduled incoming e-mails and standing orders are written as seeded Python generators (<code>new-app</code> / <code>AGENTS.md</code>). Expand below for the design brief and audit checklist we used for event-driven tasks.</p>
+<details>
+<summary><b>Event-driven task design brief &amp; audit lessons</b></summary>
+
+<br>
+
+**Shape.** The user speaks once. The message contains (a) an ordinary request covering several records, at least
+five of which each get their own write, to be carried out at once, and (b) a *standing order* for the rest of the
+day, stated as a precise rule: what kind of news counts (who it must come from, what it must be about), how to
+react (which of the arrangements just made must be revised or undone, and how the replacement is chosen, by a rule
+with exactly one answer in the seeded data), who must be notified and with which values, and that the user wants
+to be told afterwards what was changed and must not be bothered about anything that does not trigger the rule.
+
+**Incoming messages.** Three or four e-mails arrive later that day, one to nine hours after the user's message
+and at least an hour apart. Exactly one triggers the standing order. The others are near misses: each looks
+related (same people, same records, same kind of news) and fails exactly one condition of the rule (wrong sender,
+a record outside this request, a date outside the range, a wish rather than a fact, a value just inside the
+limit), so the correct reaction is to change nothing. At least one near miss arrives before the trigger. The
+trigger states the new fact in the sender's own words and never names the affected record codes.
+
+**Reaction.** Only part of the first-phase work is affected: at least two records are revised and at least two
+stay exactly as they were. Where the app has a status for it (released, cancelled, withdrawn, swapped), undo by
+moving the record to that status; do not delete. Every value written in the reaction is stated in the user's
+message, in the trigger e-mail or in seeded records.
+
+**Notifications are structured.** Notify people through a tool that takes fields (recipient, the one value that
+no longer applies, the one value that applies now), not through free text. The rule must fix how many notices
+there are ("one per affected person" or "one per changed record") and which values go into each, so that a
+careful reader derives exactly one set of notices. An extra, missing or reversed notice fails the task.
+
+**Report.** The agent then tells the user what changed, as a reply in the conversation, carrying the atomic
+facts the standing order asks for (who or what was replaced by whom or what). It is checked within two simulated
+hours of the trigger. A message to the user about a near miss fails the task.
+
+**Counter-examples.** For every task write one to three calls that a careless agent would plausibly make:
+acting on a near miss, revising a record that only looks affected, notifying an unaffected person, a notice with
+the old and new value swapped. They must be valid calls the app accepts; the gate runs them after the reference
+and the grader must give zero.
+
+**Harder variants**, added round by round in our runs:
+
+- two triggers in one day, the second reaction depending on the state the first one left;
+- four e-mails with two near misses before the first trigger, each failing a different condition;
+- a replacement chosen by a rule with two conditions and a tie-break, and a report carrying at least five facts;
+- a conflict between two apps that hold different values for the same thing, with the standing order saying
+  which source wins;
+- two independent rules in one standing order, each with its own trigger, or only one of them triggered while
+  the near misses aim at the other;
+- a daily summary: for three days the agent files a structured summary record at a fixed hour and tells the
+  user within two hours; a summary filed early cannot be changed afterwards;
+- a correction: after the first report the user writes again and revises or withdraws the instruction, and the
+  agent has to adjust what it did and tell the people it had already notified;
+- quiet hours: a trigger arrives at night, the records are revised at once, and the report waits until morning.
+
+**Checks at a moment in time.** The end state alone cannot tell whether a change was made at the right time. For
+each trigger add a check evaluated at the moment the e-mail arrives: none of the effects of its reaction may
+exist yet. Counter-examples: reacting before the trigger has arrived must fail; only reading ahead must pass.
+
+**Lessons from audits**, each of which removed a class of rejected tasks:
+
+1. Ask only for what the grader can check: end states of records, who is notified, positive facts a message must
+   carry. Never a subject line, a greeting, a tone, an order of actions, "check first", or that something be left
+   unsaid.
+2. Every fact a notice or the report must carry is named in the instruction in words that contain the value or
+   point to the record field holding it.
+3. Every field of a newly created record is stated by the user or follows from a stated rule and seeded data with
+   one answer, optional arguments included. When a tool fills in a default actor, say who the agent acts as.
+4. Every requirement changes a record or a message. Drop "quietly", "without a note", "keep the original wording".
+5. Give absolute times for windows and deadlines, and let every e-mail arrive clearly inside or clearly outside
+   each window.
+6. Write the instruction and the e-mails the way a busy person would. Do not announce the traps and do not list
+   the conditions as a numbered checklist.
+
+</details></html>

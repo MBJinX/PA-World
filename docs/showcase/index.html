@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PA-World showcase: a personal agent living through simulated days</title>
+<meta name="description" content="Recorded episodes from PA-World, replayed on a phone in simulated time.">
+<link rel="icon" type="image/svg+xml" href="../assets/logo.svg">
+<link rel="stylesheet" href="showcase.css">
+</head>
+<body>
+<div class="sky" aria-hidden="true">
+  <div class="stars"></div>
+  <div class="orb"></div>
+  <div class="haze"></div>
+</div>
+
+<header class="top">
+  <a class="brand" href="../index.html"><img src="../assets/logo.svg" alt="" width="52" height="53">PA-World</a>
+  <p class="lede">Recorded episodes, replayed in simulated time. Nothing here is scripted for the page.</p>
+  <nav class="links">
+    <a href="../index.html">Overview</a>
+    <a href="https://github.com/MBJinX/PA-World/blob/main/SPEC.md">Spec</a>
+    <a class="gh-pill" href="https://github.com/MBJinX/PA-World#readme"><svg viewBox="0 0 16 16" width="14" height="14" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg>GitHub</a>
+  </nav>
+</header>
+
+<main class="stage">
+  <section class="rail" aria-label="Episodes">
+    <h1>Pick a day in someone's life</h1>
+    <ol class="episodes" id="episodes"></ol>
+    <div class="who" role="group" aria-label="Recorded agent run">
+      <p class="who-q" id="whoQ">Recorded run</p>
+      <div class="seg" id="tracks"></div>
+      <p class="who-note" id="trackNote"></p>
+    </div>
+    <dl class="facts" id="facts"></dl>
+  </section>
+
+  <section class="device-wrap" aria-label="The user's phone">
+    <div class="device">
+      <div class="notch"><span class="island" id="island">Idle</span></div>
+      <div class="status">
+        <span class="clock" id="clock">08:00</span>
+        <span class="date" id="date">Mon 16 Nov</span>
+      </div>
+      <div class="banner" id="banner" hidden></div>
+      <div class="chat" id="chat" aria-live="off"></div>
+      <div class="homebar"></div>
+    </div>
+  </section>
+
+  <section class="back" aria-label="Behind the screen">
+    <h2>Behind the screen</h2>
+    <p class="back-sub">Every tool call the agent makes. Select one to see the raw call.</p>
+    <ol class="calls" id="calls"></ol>
+    <div class="verdict" id="verdict" hidden></div>
+  </section>
+</main>
+
+<footer class="transport">
+  <div class="buttons">
+    <button id="restart" aria-label="Restart" title="Restart">
+      <svg viewBox="0 0 24 24" width="18" height="18"><path d="M12 5V2L7 6l5 4V7a5 5 0 1 1-5 5H5a7 7 0 1 0 7-7z" fill="currentColor"/></svg>
+    </button>
+    <button id="prev" aria-label="Previous step" title="Previous step (left arrow)">
+      <svg viewBox="0 0 24 24" width="18" height="18"><path d="M15 6l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    </button>
+    <button id="play" class="primary" aria-label="Play" title="Play or pause (space)">
+      <svg class="i-play" viewBox="0 0 24 24" width="20" height="20"><path d="M8 5v14l11-7z" fill="currentColor"/></svg>
+      <svg class="i-pause" viewBox="0 0 24 24" width="20" height="20"><path d="M7 5h4v14H7zM13 5h4v14h-4z" fill="currentColor"/></svg>
+    </button>
+    <button id="next" aria-label="Next step" title="Next step (right arrow)">
+      <svg viewBox="0 0 24 24" width="18" height="18"><path d="M9 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    </button>
+    <button id="speed" class="speed" aria-label="Playback speed" title="Playback speed">1x</button>
+  </div>
+  <div class="track" id="track" role="slider" tabindex="0" aria-label="Position in the episode" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+    <div class="days" id="days"></div>
+    <div class="ticks" id="ticks"></div>
+    <div class="fill" id="fill"></div>
+    <div class="head" id="head"></div>
+  </div>
+  <ul class="legend">
+    <li><i class="k-user"></i>the user speaks</li>
+    <li><i class="k-int"></i>the user interrupts</li>
+    <li><i class="k-in"></i>something arrives</li>
+    <li><i class="k-silent"></i>a silent change</li>
+  </ul>
+</footer>
+
+<noscript><p class="nojs">This page replays recorded episodes and needs JavaScript.</p></noscript>
+<script src="data.js"></script>
+<script src="showcase.js"></script>
+</body>
+</html>

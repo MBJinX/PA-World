@@ -1,0 +1,55 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PA-World · Architecture</title><link rel="icon" href="assets/logo.svg"><style>body{margin:auto;max-width:920px;padding:42px 5vw;color:#19243a;font:16px/1.65 system-ui;overflow-wrap:anywhere}
+a{color:#245e83;text-underline-offset:3px}h1,h2,h3{font-family:Georgia,serif;line-height:1.15}h1{font-size:clamp(38px,5vw,58px)}h2{margin-top:2em}
+pre,table{display:block;overflow:auto;padding:14px;background:#f6f8ff;border-radius:10px}td,th{padding:6px;text-align:left}img{max-width:100%}nav a{white-space:nowrap}</style>
+<nav><a href="index.html">← PA-World</a>　<a href="architecture.html">Architecture</a>　<a href="authoring.html">Task authoring</a>　<a href="protocol_v3.html">Protocol</a>　<a href="results.html">Results</a></nav><h1 id="pa-world-architecture-and-task-sources">PA-World architecture and task sources</h1>
+<p>A PA-World episode has its own clock, scheduled events and application state. A trainer can run several episodes at once and advance each one independently. Model calls happen on the agent side. The simulator runs the apps, delivers scripted events and evaluates the result in code.</p>
+<p><a href="assets/environment-and-tasks.svg">Open the full diagram</a></p>
+<p><img alt="The HTTP session interface, environment workers and sources of training tasks in both stages" src="assets/environment-and-tasks.svg" /></p>
+<h2 id="follow-one-interruption">Follow one interruption</h2>
+<p>At 10:36, Jun postpones a meetup. The assistant has already sent four invitations, created a calendar entry and notified Liam. The postponement arrives in the same simulated minute as the last text. Their order in the event stream matters.</p>
+<ol>
+<li>The driver sends the assistant's tool calls to its session. Each call reads or updates that episode's state.</li>
+<li>After processing the assistant's reply, the driver polls for events. While the assistant is idle, the clock can advance to the next wake-up. Here, the next observation changes the task.</li>
+<li>The agent removes the event, emails each of the four speakers and updates Liam. The original messages stay in the sent folder. Unrelated requests for restaurant and shift coverage remain active.</li>
+<li>At the end of the episode, the rule-based verifier checks the resulting state and the timing and content of actions. A partial fix can fail even if the final answer sounds correct.</li>
+</ol>
+<p>See the <a href="https://mbjinx.github.io/PA-World/showcase/?episode=live_interrupt_d4_9000_pub">recorded day</a> and the <a href="protocol_v3.html">interaction protocol</a>.</p>
+<h2 id="worker-boundary">Worker boundary</h2>
+<p>Each environment can run in its own process with its own Python dependencies. A JSON client routes requests to the appropriate worker. An adapter implements the session interface so a new app can share the training loop. The five base apps from <a href="https://github.com/facebookresearch/meta-agents-research-environments">Meta ARE</a> cover email, calendar, messaging, contacts and files. Plugins can schedule delayed responses such as a restaurant counteroffer.</p>
+<table>
+<thead>
+<tr>
+<th>Operation</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>POST /sessions</code></td>
+<td>Start an episode from a task and return its initial observation.</td>
+</tr>
+<tr>
+<td><code>POST /sessions/&lt;sid&gt;/call</code></td>
+<td>Apply a tool call and return a result or an error.</td>
+</tr>
+<tr>
+<td><code>POST /sessions/&lt;sid&gt;/live/poll</code></td>
+<td>Advance the simulated conversation and collect new events.</td>
+</tr>
+<tr>
+<td><code>POST /sessions/&lt;sid&gt;/verify</code></td>
+<td>End the run and evaluate the recorded behavior.</td>
+</tr>
+<tr>
+<td><code>snapshot</code>, <code>restore</code>, <code>fork</code></td>
+<td>Save a point or continue from it where the adapter supports branching.</td>
+</tr>
+</tbody>
+</table>
+<p>The <a href="https://github.com/MBJinX/PA-World/blob/main/SPEC.md">session contract</a> describes endpoint fields, optional capabilities, time limits and plugin requirements.</p>
+<h2 id="where-the-tasks-came-from">Where the tasks came from</h2>
+<p><strong>Stage 1.</strong> Seven of nine event-driven families supplied training examples. Bills and refunds and focus time were held out as entire families. The training mix also included single-turn tool use and external multi-step tasks from LegoEnv, Automation-Pro and the official AppWorld training split. Every 20 steps, a rule-based process adjusted difficulty.</p>
+<p><strong>Stage 2.</strong> External training tasks were removed. The initial pool combined 120 multi-day tasks and 490 tasks on model-authored mini-apps. Fixed Pool drew all 80 tasks per round from this pool. Mixed-Evolving drew 64 from the pool and 16 new tasks informed by training failures. A candidate with both successes and failures across four trials received priority. The four internal evaluation suites and AppWorld were kept separate from task generation.</p>
+<p>The authoring model works between training rounds. It can write new apps and prompts, but each candidate must still clear the checks in the <a href="authoring.html">authoring guide</a>. These include running the reference solution, testing a no-op, preserving required checks, and verifying that omitted actions, wrong parameters and invalid final states fail while valid shorter solutions pass.</p>
+<p>See <a href="https://github.com/MBJinX/PA-World/blob/main/training/README.md">training instructions</a> and <a href="results.html">results and evaluation settings</a> for the full comparison.</p></html>

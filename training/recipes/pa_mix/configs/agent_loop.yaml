@@ -1,0 +1,31 @@
+# Registration of the pa_mix agent loops (actor_rollout_ref.rollout.agent.agent_loop_config_path points to this file).
+# Workers find pa_mix / pa_envs through PYTHONPATH: it must contain training/recipes and the directory that holds
+# pa_envs/.
+# Keys other than name/_target_ are passed by hydra as constructor arguments and become the defaults of PAMixConfig;
+# an environment variable PA_<FIELD NAME IN UPPER CASE> takes precedence (the launch script overrides fields that way).
+- name: pa_mix_agent
+  _target_: pa_mix.pa_agent_loop.PAMixAgentLoop
+  # servers: /path/to/servers.json   # the server table path can also be set here; usually PA_ENV_SERVERS is used
+  max_turns: 50
+  per_turn_tokens: 2048
+  ctx_budget: 32768
+  tool_parser: qwen3_coder
+  system_prompt_mode: both   # default instructions (when to give the final answer) + the environment's own system
+                             # prompt (e.g. the current date in WorkBench)
+  infra_mask: true
+  # ---- reward ----
+  # No unrequested extra actions: in verify.details.footprint the environment server reports how many state units the
+  # agent changed that gold did not touch (n_extra_writes, see pa_envs/footprint.py; tasks without a gold footprint are
+  # not judged). For valid samples: reward <- max(0, reward - value below * n_extra_writes).
+  # 0.0 = no penalty (default); the metrics pa_env/<env>/extra_write_rate and clean_success_rate are reported either way.
+  # The environment variable PA_EXTRA_WRITE_PENALTY takes precedence.
+  extra_write_penalty: 0.0
+# General function-calling data (xlam, single turn) mixed into training: parquet rows with agent_name=fc_single_agent
+# are handled here (verl dispatches each sample by its agent_name).
+# Tools and gold are in extra_info.tools / extra_info.gold; environment variables such as PA_PER_TURN_TOKENS /
+# PA_ROLLOUT_DUMP apply here as well.
+- name: fc_single_agent
+  _target_: pa_mix.fc_agent_loop.FCSingleAgentLoop
+  per_turn_tokens: 2048
+  tool_parser: qwen3_coder
+  infra_mask: true

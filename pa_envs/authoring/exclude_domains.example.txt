@@ -1,0 +1,11 @@
+# Reserved terms, one per line (a word or a short phrase; lines starting with # are ignored).
+#
+# `author domains` shows the list to the model as "reserved" and rejects a proposed app whose name or description
+# contains one of the terms. Use it to keep generated training apps away from the domains of your held-out test
+# sets: copy this file, list your own terms, and point "exclude_domains_file" in your strategy file at the copy
+# (or pass --exclude-file).
+#
+# The three entries below are placeholders that show the format. They are not the list used for the reported runs.
+tax filing
+pet adoption
+car rental

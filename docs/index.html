@@ -1,0 +1,706 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PA-World: a world that keeps moving, for personal agents</title>
+<meta name="description" content="Resettable, deterministic, event-driven environments and RL recipe for personal agents: a simulated clock, apps with real state, and a rule-based judge.">
+<link rel="icon" type="image/svg+xml" href="assets/logo.svg">
+<link rel="stylesheet" href="showcase/showcase.css">
+<style>
+  /* The page is one day. Scrolling moves the clock: morning at the top, night at the bottom.
+     Each act paints its own stretch of sky and hands its last colour to the next one. */
+  :root { --day-ink: #131a33; --day-dim: #3d4a6b; --sun: #ffd27a; --moon: #e9edff; --set: 0; }
+  html { scroll-behavior: smooth; }
+  body { display: block; height: auto; min-height: 0; background: #070b1f; font: 16px/1.55 var(--ui); }
+  .vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .wrap { position: relative; max-width: 1040px; margin: 0 auto; padding: 0 28px; }
+  .act { position: relative; overflow: hidden; padding: 0 0 92px; }
+  .act > .wrap { z-index: 1; }
+  .greeting { font: 600 clamp(66px, 9.2vw, 128px)/.98 var(--display); letter-spacing: -.025em; margin: 0; }
+  .act p { margin: 0; }
+  .big { font-size: 20px; line-height: 1.5; max-width: 34em; }
+  .big + .big { margin-top: 14px; }
+  .fine { font-size: 13.5px; line-height: 1.5; max-width: 62ch; }
+
+  .morning { background: linear-gradient(180deg, #ffe2c2 0%, #f6e9e2 24%, #cfe1f6 62%, #a9cef5 100%); color: var(--day-ink); }
+  .afternoon { background: linear-gradient(180deg, #a9cef5 0%, #7ab6f3 36%, #6ea6ea 78%, #7c93d6 100%); color: var(--day-ink); padding-top: 72px; }
+  .horizon { position: relative; overflow: hidden; height: 58vh; min-height: 340px;
+    background: linear-gradient(180deg, #7c93d6 0%, #b79cc6 22%, #f3b07c 45%, #dc7077 63%, #7a4a86 82%, #3d3373 100%); }
+  .evening { background: linear-gradient(180deg, #3d3373 0%, #262a63 40%, #171c49 100%); color: var(--text); padding-top: 40px; }
+  .night { background: linear-gradient(180deg, #171c49 0%, #0c1132 30%, #070b1f 100%); color: var(--text); padding-top: 72px; padding-bottom: 0; }
+  .morning .fine, .afternoon .fine { color: var(--day-dim); }
+  .evening .fine, .night .fine { color: var(--dim); }
+
+  /* ---------- morning */
+  .nav { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 18px; padding: 22px 0; }
+  .nav .brand { white-space: nowrap; }
+  .nav .links { flex-wrap: wrap; align-items: center; }
+  .nav .links a { text-decoration-color: rgba(19, 26, 51, .35); }
+  .nav .links .gh-btn { display: inline-flex; align-items: center; gap: 7px; padding: 7px 14px; border-radius: 999px;
+    background: var(--day-ink); color: #fff; text-decoration: none; font-size: 14px; font-weight: 650; }
+  .nav .links .gh-btn:hover { background: #1e284d; }
+  .hero { padding: clamp(30px, 6vh, 84px) 0 20px; }
+  .hero .greet { font: italic 400 clamp(20px, 2.5vw, 28px)/1.35 var(--display); margin: 18px 0 34px; max-width: 32em; }
+  .greet a { text-underline-offset: 5px; text-decoration-thickness: 1px; text-decoration-color: rgba(19, 26, 51, .4); }
+  .big b { font: 600 1.16em/1 var(--display); font-variant-numeric: tabular-nums; }
+  .go { display: flex; flex-wrap: wrap; gap: 12px; margin: 34px 0 0; }
+  .go a { text-decoration: none; padding: 13px 22px; border-radius: 999px; font-weight: 650; }
+  .go .main { background: var(--day-ink); color: #fff; }
+  .go .main:hover { background: #1e284d; }
+  .go .alt { border: 1.5px solid var(--day-ink); }
+  .go .alt:hover { background: rgba(19, 26, 51, .07); }
+  .headline { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px 20px; margin-top: 32px; text-decoration: none; }
+  .headline strong { font: 600 32px/1.2 var(--display); letter-spacing: -.025em; }
+  .headline span { font-size: 14px; line-height: 1.45; color: #2f4063; }
+  .headline:hover strong { text-decoration: underline; text-underline-offset: 5px; text-decoration-thickness: 1px; }
+  .hero .big { max-width: 33em; text-wrap: pretty; }
+  .sun, .moon { position: absolute; border-radius: 50%; pointer-events: none; }
+  .morning .sun { right: max(5%, calc(50% - 560px)); top: 190px; width: 168px; height: 168px; background: #fffaf0;
+    box-shadow: 0 0 70px 26px rgba(255, 214, 160, .75), 0 0 220px 110px rgba(255, 196, 132, .38); }
+
+  /* ---------- afternoon: the phone */
+  .day { display: grid; grid-template-columns: 372px 1fr; gap: 56px; align-items: start; margin-top: 40px; }
+  .day .device { height: 640px; min-height: 0; }
+  .phone-bar { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; margin-top: 16px; font-size: 14.5px; }
+  .phone-bar button { border: 1.5px solid var(--day-ink); background: none; padding: 7px 16px; border-radius: 999px; font-weight: 650; cursor: pointer; }
+  .phone-bar button:hover { background: rgba(19, 26, 51, .08); }
+  .phone-bar a { text-underline-offset: 4px; font-weight: 600; }
+  .day > div { min-width: 0; }
+  #meetup { scroll-margin-top: 24px; }
+  .day .jump { font-size: 14px; color: #27355c; margin-top: 20px; }
+  .all-families summary { width: fit-content; cursor: pointer; margin-bottom: 12px; }
+  .chat .activity { display: flex; gap: 8px; align-items: center; color: #19243c; font-size: 13px; }
+  .activity .glyph { flex-shrink: 0; }
+  .moments { list-style: none; margin: 10px 0 0; padding: 0 0 0 20px; display: grid; gap: 3px; }
+  .moments li { display: grid; grid-template-columns: 3.8em 1fr; gap: 12px; padding: 8px 12px; border-radius: 12px; line-height: 1.4;
+    transition: background .18s ease, opacity .18s ease; }
+  .moments li { position: relative; }
+  .moments li::before, .moments li::after { content: ""; position: absolute; left: -14px; top: 19px; }
+  .moments li:not(:last-child)::before { height: calc(100% + 3px); width: 1px; background: #314c735c; }
+  .moments li::after { margin: -4px; border-radius: 50%; width: 9px; height: 9px; background: #4a668f; }
+  .moments li.past::before, .moments li.now::after { background: var(--day-ink); }
+  .moments li.now::after { box-shadow: 0 0 0 5px #ffffff70; }
+  .moments time { font-weight: 700; font-variant-numeric: tabular-nums; }
+  .js .moments li { opacity: .72; cursor: pointer; }
+  .js .moments li:hover { opacity: 1; background: rgba(255, 255, 255, .36); }
+  .js .moments li.past { opacity: .88; }
+  .js .moments li.now { opacity: 1; background: rgba(255, 255, 255, .6); }
+  .three { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; margin-top: 72px; }
+  .pillar { padding: 20px 22px; border-radius: 16px; background: rgba(255, 255, 255, .28); border: 1px solid rgba(19, 26, 51, .1); }
+  .pillar .kicker { display: block; font: 700 12.5px/1 var(--ui); letter-spacing: .04em; text-transform: uppercase; color: #27355c; margin-bottom: 8px; }
+  .pillar h3 { font: 600 22px/1.18 var(--display); margin: 0 0 8px; }
+  .pillar p { font-size: 15px; line-height: 1.45; color: #232f52; }
+  .way h3, .hand, .subhead { font: 600 22px/1.2 var(--display); margin: 0 0 8px; }
+  .verdict-chip { align-self: center; font-size: 13px; font-weight: 700; color: #0c3b30; background: #c9f3e6; padding: 5px 13px; border-radius: 999px; }
+
+  /* ---------- afternoon: 9 task families */
+  .families-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px 18px; margin: 64px 0 16px; }
+  .families-head .subhead { font-size: clamp(24px, 3vw, 30px); margin: 0; }
+  .families-head a { font-size: 14.5px; font-weight: 600; text-underline-offset: 4px; }
+  .families { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+  .fam { display: block; text-decoration: none; padding: 13px 16px; border-radius: 14px;
+    background: rgba(255, 255, 255, .34); border: 1px solid rgba(19, 26, 51, .12);
+    transition: background .18s ease, transform .18s ease; }
+  .fam:hover { background: rgba(255, 255, 255, .6); transform: translateY(-1px); }
+  .fam-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
+  .fam b { font-size: 15px; font-weight: 700; color: var(--day-ink); }
+  .fam .tag { font-size: 11px; font-weight: 700; letter-spacing: .02em; padding: 2px 8px; border-radius: 999px;
+    background: rgba(19, 26, 51, .1); color: var(--day-ink); white-space: nowrap; }
+  .fam .tag.held { background: #131a33; color: #ffe7b8; }
+  .fam span { display: block; font-size: 13.5px; line-height: 1.4; color: #243052; }
+
+  /* ---------- the sun goes down between afternoon and evening */
+  .horizon .sun { left: 68%; top: calc(-8% + var(--set) * 104%); width: 132px; height: 132px; margin-left: -66px;
+    background: color-mix(in srgb, #fff3cf calc((1 - var(--set)) * 100%), #ff8f5a); }
+  .horizon .sun::before { content: ""; position: absolute; inset: -210px; border-radius: 50%;
+    background: radial-gradient(closest-side, rgba(255, 200, 130, .62) 0%, rgba(255, 170, 110, .26) 38%, rgba(255, 150, 110, 0) 100%); }
+  .horizon::after { content: ""; position: absolute; inset: auto 0 0 0; height: 38%; background: linear-gradient(180deg, rgba(61, 51, 115, 0), #3d3373 88%); }
+
+  /* ---------- evening: results & visual charts */
+  .stars { background-size: 620px 460px; }
+  .evening .stars { opacity: .4; -webkit-mask-image: linear-gradient(180deg, transparent 5%, #000 70%); mask-image: linear-gradient(180deg, transparent 5%, #000 70%); }
+  .night .stars { opacity: .75; }
+  .highlights { display: grid; grid-template-columns: 1.35fr 1fr 1fr; gap: 24px; margin: 38px 0 28px; }
+  .highlights div { display: flex; flex-direction: column-reverse; }
+  .highlights dt { font-size: 16px; }
+  .highlights dd { margin: 0 0 6px; font: 600 clamp(32px, 4vw, 50px)/1.1 var(--display); color: var(--sun); white-space: nowrap; }
+  .highlights small { font-size: .55em; }
+  .evening .fine { max-width: 88ch; }
+  .evening .comparison { margin-top: 28px; max-width: 72ch; font-size: 18px; }
+  .evening .scope { margin-top: 18px; }
+  .score-legend { display: flex; flex-wrap: wrap; gap: 8px 22px; align-items: center; margin-top: 34px; font-size: 13.5px; color: #cfd6f0; }
+  .score-legend span { display: inline-flex; align-items: center; gap: 8px; }
+  .swatch { width: 14px; height: 8px; border-radius: 4px; display: inline-block; }
+  .swatch.base { background: rgba(255, 255, 255, .36); }
+  .swatch.gain { background: var(--sun); }
+  .swatch.fixed { background: #ff8c7a; }
+  .swatch.mixed { background: #5fdcb4; }
+
+  .scores { border-collapse: collapse; width: 100%; margin-top: 14px; font-variant-numeric: tabular-nums; }
+  .scores th, .scores td { text-align: left; padding: 14px 16px 14px 0; border-bottom: 1px solid var(--line); vertical-align: middle; }
+  .scores thead th { font-weight: 600; font-size: 13px; color: var(--dim); vertical-align: bottom; }
+  .scores tbody th { font-weight: 500; font-size: 15.5px; }
+  .scores .n { text-align: right; padding-right: 0; padding-left: 14px; white-space: nowrap; }
+  .scores td.n:last-child { font-weight: 700; color: var(--sun); }
+  .scores .barcell { width: 38%; min-width: 210px; }
+  .bar-row { display: grid; grid-template-columns: 1fr 4.3em; gap: 12px; align-items: center; }
+  .bar { display: block; position: relative; height: 11px; border-radius: 6px; background: rgba(255, 255, 255, .1); overflow: hidden; }
+  .bar::before { content: ""; position: absolute; inset: 0 auto 0 0; width: calc(var(--b) * 1%); border-radius: 6px;
+    background: linear-gradient(90deg, rgba(255, 255, 255, .36) 0 calc(var(--a) / var(--b) * 100%),
+      #ffffff calc(var(--a) / var(--b) * 100%) calc(var(--a) / var(--b) * 100% + 1.5px),
+      var(--sun) calc(var(--a) / var(--b) * 100% + 1.5px) 100%); }
+  .delta { font-size: 13px; font-weight: 750; color: var(--sun); text-align: right; white-space: nowrap; }
+  .scores tfoot th, .scores tfoot td { border-bottom: 0; font-weight: 700; }
+  .scores tfoot .delta { font-size: 14px; }
+
+  /* Two compact chart cards (visual instead of prose) */
+  .charts { display: grid; grid-template-columns: repeat(2, 1fr); gap: 18px; margin-top: 42px; }
+  .chart-card { padding: 20px 20px 18px; border-radius: 16px; background: rgba(255, 255, 255, .055); border: 1px solid var(--line);
+    display: flex; flex-direction: column; gap: 14px; font-variant-numeric: tabular-nums; }
+  .chart-head { display: flex; flex-direction: column; gap: 4px; }
+  .chart-head h3 { font: 600 18px/1.2 var(--display); margin: 0; color: #fff; }
+  .chart-leg { display: flex; gap: 12px; font-size: 12px; color: var(--dim); }
+  .chart-leg span { display: inline-flex; align-items: center; gap: 6px; }
+  .mini-bars { display: grid; gap: 12px; }
+  .mb-item { display: grid; gap: 5px; }
+  .mb-top { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font-size: 13px; color: #dce2f7; }
+  .mb-top b { font-size: 13px; font-weight: 700; color: var(--sun); }
+  .mb-top b.teal { color: #6ae4be; }
+  .mb-track { position: relative; height: 8px; border-radius: 5px; background: rgba(255, 255, 255, .1); overflow: hidden; }
+  .mb-fill { position: absolute; inset: 0 auto 0 0; border-radius: 5px; }
+  .mb-fill.base { background: rgba(255, 255, 255, .36); }
+  .mb-fill.gold { background: var(--sun); }
+  .mb-fill.fixed { background: #ff8c7a; }
+  .mb-fill.mixed { background: #5fdcb4; }
+  .mb-pair { display: grid; gap: 4px; }
+  .mb-row { display: grid; grid-template-columns: 1fr 3.6em; gap: 8px; align-items: center; }
+  .mb-val { font-size: 12px; font-weight: 650; text-align: right; color: #cfd6f0; }
+  .mb-val.hi { color: var(--sun); }
+  .mb-val.teal { color: #6ae4be; }
+  .mb-val.coral { color: #ffa699; }
+  .results-link { display: inline-block; margin-top: 22px; font-size: 14.5px; color: #cfd6f0; text-underline-offset: 4px; }
+
+  /* ---------- night */
+  .night .moon { right: max(6%, calc(50% - 540px)); top: 96px; width: 84px; height: 84px; background: var(--moon);
+    box-shadow: 0 0 50px 14px rgba(233, 237, 255, .28), 0 0 160px 70px rgba(233, 237, 255, .1); }
+  .last { margin: 40px 0 0; max-width: 640px; }
+  .last blockquote { margin: 0; padding: 16px 20px; border-radius: 22px 22px 22px 6px; background: rgba(255, 255, 255, .09);
+    border: 1px solid var(--line); white-space: pre-wrap; font-size: 15px; line-height: 1.5; }
+  .last blockquote::before { content: "Agent"; display: block; font-size: 12px; font-weight: 700; color: var(--dim); margin-bottom: 4px; }
+  .last figcaption { margin-top: 10px; font-size: 14px; color: var(--dim); }
+  .last figcaption a { text-underline-offset: 4px; }
+  .night .farewell { margin-top: 56px; font: 400 clamp(25px,3.4vw,40px)/1.3 var(--display); }
+  .farewell em { color: var(--sun); white-space: nowrap; }
+  .hand-note { display: flex; flex-wrap: wrap; gap: 10px 22px; text-underline-offset: 4px; }
+  #start { scroll-margin-top: 40px; }
+  .hand { font-size: clamp(30px, 4vw, 44px); letter-spacing: -.012em; margin: 96px 0 8px; }
+  .hand-note { color: #d5dbf0; max-width: 44em; }
+  .ways { display: grid; gap: 34px; margin-top: 40px; }
+  .way { display: grid; grid-template-columns: 280px 1fr; gap: 36px; align-items: start; }
+  .way p { color: var(--dim); font-size: 15px; }
+  .way a { text-underline-offset: 4px; }
+  #citation { scroll-margin-top: 36px; }
+  #citation pre { white-space: pre-wrap; overflow-wrap: anywhere; padding-right: 18px; }
+  #citation .copy-btn { position: static; margin-top: 12px; padding: 8px 12px; }
+  .codebox { position: relative; min-width: 0; }
+  .stack { display: grid; gap: 10px; min-width: 0; }
+  .codebox.plain pre { padding-right: 18px; }                                            /* no copy button to make room for */
+  pre.prompt { white-space: pre-wrap; padding-left: 34px; text-indent: -16px; }          /* prose: wraps, hangs on the ">" */
+  pre { margin: 0; background: rgba(4, 6, 16, .74); border: 1px solid var(--line); border-radius: 14px; padding: 16px 66px 16px 18px; overflow: auto;
+    font: 13px/1.6 var(--code); color: #d5dcf5; }
+  pre .c { color: #8792b8; }
+  pre .p { color: var(--sun); }
+  .copy-btn { position: absolute; top: 10px; right: 10px; border: 1px solid rgba(255, 255, 255, .16);
+    background: rgba(22, 28, 56, .88); color: #cfd6f0; border-radius: 8px; padding: 4px 10px;
+    font: 600 12px/1.3 var(--ui); cursor: pointer; transition: background .15s, color .15s, border-color .15s; }
+  .copy-btn:hover { background: rgba(42, 52, 98, .95); color: #fff; border-color: rgba(255, 255, 255, .3); }
+  .copy-btn.ok { background: #0c3b30; color: #8ff3d6; border-color: rgba(143, 243, 214, .4); }
+  footer { display: flex; gap: 10px 22px; flex-wrap: wrap; margin-top: 84px; padding: 26px 0 72px; border-top: 1px solid var(--line); color: var(--dim); font-size: 14.5px; }
+
+  /* ---------- the clock that follows the scroll */
+  .dayrail { position: fixed; z-index: 20; right: 14px; bottom: 14px; display: none; align-items: center; gap: 8px;
+    padding: 7px 13px 7px 11px; white-space: nowrap;
+    border-radius: 999px; background: rgba(11, 15, 34, .78); border: 1px solid rgba(255, 255, 255, .16); color: #eef1fb;
+    -webkit-backdrop-filter: blur(14px) saturate(1.2); backdrop-filter: blur(14px) saturate(1.2); font-size: 13px;
+    transition: opacity .22s ease, transform .22s ease; }
+  .js .dayrail { display: flex; }
+  .dayrail.rest { opacity: 0; pointer-events: none; transform: translateY(14px); }
+  .dayrail output { font-weight: 700; font-variant-numeric: tabular-nums; }
+  .dayrail .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--sun); box-shadow: 0 0 12px 2px rgba(255, 210, 122, .6); flex: none; }
+  .dayrail[data-part="night"] .dot { background: var(--moon); box-shadow: 0 0 12px 2px rgba(233, 237, 255, .5); }
+  .dayrail .line { display: none; }
+  @media (min-width: 1400px) {
+    .dayrail { left: 22px; right: auto; top: 50%; bottom: auto; transform: translateY(-50%); display: none; white-space: normal; flex-direction: column; align-items: stretch; gap: 0;
+      width: 122px; padding: 16px 14px 20px 18px; border-radius: 20px; font-size: 13.5px; }
+    .dayrail.rest { opacity: 1; pointer-events: auto; transform: translateY(-50%); }
+    .js .dayrail { display: flex; }
+    .dayrail output { font-size: 24px; letter-spacing: -.02em; line-height: 1; margin-bottom: 20px; }
+    .dayrail > .dot, .dayrail > .name { display: none; }
+    .dayrail .line { display: block; position: relative; height: 204px; margin-left: 5px; border-left: 2px solid rgba(255, 255, 255, .2); }
+    .dayrail .line .dot { position: absolute; left: -7px; top: calc(var(--day, 0) * 100%); width: 12px; height: 12px; margin-top: -6px; }
+    .dayrail .line a { position: absolute; left: 17px; top: calc(var(--at) * 100%); transform: translateY(-50%); color: #a9b2d0;
+      text-decoration: none; white-space: nowrap; }
+    .dayrail .line a:hover { color: #fff; }
+    .dayrail .line a[aria-current="true"] { color: #fff; font-weight: 650; }
+  }
+
+  @media (min-width: 901px) and (max-width: 1240px) {
+    .morning .sun { width: 13vw; height: 13vw; top: 160px; }
+    .hero .greet { max-width: 72vw; text-wrap: balance; }
+  }
+  @media (max-width: 900px) {
+    .day, .three, .way, .charts { grid-template-columns: 1fr; gap: 20px; }
+    .families { grid-template-columns: 1fr; gap: 10px; }
+    .day .device { margin: 0 auto; width: min(372px, 100%); }
+    .phone-bar { justify-content: center; }
+    .three { margin-top: 52px; }
+    .hero { padding-top: 26px; padding-bottom: 34px; }
+    .hero .greet { margin: 14px 0 26px; }
+    .go { margin: 24px 0 0; }
+    .morning .sun { width: 66px; height: 66px; top: 62px; right: 5%; opacity: .9; }   /* clear of the GitHub button above it */
+    .night .moon { width: 56px; height: 56px; top: 40px; }
+    .scores .barcell { display: none; }
+    .scores th, .scores td { padding-right: 8px; }
+    .hand { margin-top: 72px; }
+    .act { padding-bottom: 68px; }
+    /* On a narrow screen the clock is a thin line along the top edge: the sun travels it and nothing sits on the text. */
+    .dayrail, .dayrail.rest { left: 0; right: 0; top: 0; bottom: auto; height: 3px; padding: 0; border: 0; border-radius: 0;
+      background: rgba(11, 15, 34, .16); -webkit-backdrop-filter: none; backdrop-filter: none;
+      opacity: 1; transform: none; pointer-events: none; }
+    .js .dayrail { display: block; }
+    .dayrail > * { display: none; }
+    .dayrail::before { content: ""; position: absolute; inset: 0 auto 0 0; width: calc(var(--day, 0) * 100%);
+      background: linear-gradient(90deg, #ffd27a 0%, #ffb37a 55%, #c7b5ff 80%, #e9edff 100%) 0 0 / 100vw 100% no-repeat; }
+    .dayrail::after { content: ""; position: absolute; top: -1px; left: calc(var(--day, 0) * (100% - 9px)); width: 9px; height: 9px;
+      border-radius: 50%; background: var(--sun); box-shadow: 0 0 10px 2px rgba(255, 210, 122, .7); }
+    .dayrail[data-part="night"]::after { background: var(--moon); box-shadow: 0 0 10px 2px rgba(233, 237, 255, .55); }
+  }
+  @media (max-width: 640px) {
+    /* Brand and GitHub share the first row; the page links take the second. */
+    .nav { position: relative; padding: 18px 0 12px; }
+    .nav .links { width: 100%; gap: 6px 16px; }
+    .nav .links .gh-btn { position: absolute; top: 12px; right: 0; padding: 6px 12px; }
+    .morning .sun { width: 54px; height: 54px; top: 66px; right: 4%; }   /* clear of the last page link at 360 px */
+  }
+  @media (max-width: 900px) {
+    .score-legend { display: none; }
+    .day .device { height: clamp(450px, 71svh, 640px); }
+    #meetup { scroll-margin-top: 16px; }
+  }
+  @media (max-width: 640px) {
+    .wrap { padding-inline: 5vw; }
+    .nav .links { gap: 6px 4vw; font-size: 15px; }
+    .greeting { font-size: min(13vw, 66px); }
+    .morning .sun { width: 12vw; height: 12vw; top: 66px; }
+    .big { font-size: 17px; }
+    .go { gap: 8px; }
+    .go a { padding: 11px 14px; font-size: 14px; }
+    .headline { margin-top: 24px; }
+    .moments li { font-size: 15px; padding: 9px; grid-template-columns: 3em 1fr; }
+    .highlights { grid-template-columns: 1fr 1fr; gap: 18px 6px; }
+    .highlights div:first-child { grid-column: 1 / -1; }
+    .highlights dt { font-size: 14px; }
+    .scores .n { padding-left: 6px; font-size: 14px; }
+    .scores tbody th, .scores tfoot th { font-size: 14px; }
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    @keyframes reveal-gain { from { clip-path: inset(0 calc(100% - var(--a) / var(--b) * 100%) 0 0); } to { clip-path: inset(0); } }
+    .scores.reveal .bar::before { animation: reveal-gain 1s ease-out; }
+  }
+  @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+</style>
+<link rel="stylesheet" href="assets/town.css"><noscript><style>#avenue{background:var(--street-image,url(assets/walk.webp)) center/100% 100%}#scrub{display:none}.horizon,.night-view{display:none}.night{background:#101534}</style></noscript></head>
+<body>
+
+<div id="world" aria-hidden="true">
+  <div id="sunlight"></div>
+  <div class="cloud bank1"></div><div class="cloud bank2"></div><div class="cloud bank3"></div>
+  <div class="wings"><i></i><i></i><i></i></div>
+  <div class="poster"></div>
+  <canvas id="coast"></canvas>
+</div>
+<section class="act morning" id="morning">
+  <div class="wrap">
+    <header class="nav">
+      <a class="brand" href="index.html"><img src="assets/logo.svg" alt="" width="52" height="53">PA-World</a>
+      <nav class="links">
+        <a href="showcase/index.html">Showcase</a>
+        <a href="https://mbjinx.github.io/blog/pa-world/">Blog</a>
+        <a href="#evening">Results</a>
+        <a href="#start">Docs</a>
+        <a href="#citation">Cite</a>
+        <a class="gh-btn" href="https://github.com/MBJinX/PA-World#readme"><svg viewBox="0 0 16 16" width="15" height="15" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg>GitHub</a>
+      </nav>
+    </header>
+    <div class="hero">
+      <h1 class="greeting"><span class="vh">PA-World. </span>Good morning.</h1>
+      <p class="greet">And in case I don't see you, <a href="#afternoon">good afternoon</a>,
+        <a href="#evening">good evening</a>, and <a href="#night">good night</a>.</p>
+      <p class="big"><strong>PA-World</strong> trains and evaluates personal agents in a simulated world where plans change and replies arrive late.</p>
+      <div class="go">
+        <a class="main" href="#afternoon"><svg aria-hidden="true" viewBox="0 0 16 16"><path d="M4 2 14 8 4 14Z" fill="currentColor"/></svg>Watch replay</a>
+        <a class="alt" href="#start"><svg aria-hidden="true" viewBox="0 0 20 16"><path d="M6 3 1 8 6 13M14 3 19 8 14 13M12 1 8 15" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>Code &amp; setup</a>
+      </div>
+    </div>
+  </div>
+  <a class="headline" href="#evening"><strong>26.8% → 69.1%</strong>
+    <span>Mean task completion across five test suites<br>Qwen3.8-27B · 80 steps of RL</span></a>
+  <button id="motion" type="button" aria-label="Pause town animation" title="Pause town animation" hidden>Ⅱ</button>
+</section>
+
+<section class="act afternoon" id="afternoon">
+  <div id="journey">
+    <div id="meetup" aria-hidden="true"></div>
+    <div id="street">
+      <div id="avenue" aria-hidden="true"><canvas id="hall"></canvas></div>
+      <div class="wrap">
+        <div class="street-info">
+          <h2 class="greeting">Good afternoon.</h2>
+          <p>Jun’s day <span>·</span> Qwen3.8-27B replay</p>
+        </div>
+        <div class="day">
+          <div class="device" id="phone" aria-label="Jun’s phone. Summaries of recorded events and actions.">
+            <div class="notch"><span class="island" id="island">PA-World</span></div>
+            <div class="status"><span class="clock" id="clock">09:10</span><span class="date">Mon 16 Nov</span></div>
+            <div id="screens"><div class="frame" data-scene="Shift cover" data-line="Who can take Thursday’s shift?" >
+          <div class="brief"><b>Jun · Summary</b>Priya or Mariam can cover my shift. Confirm with the first one who says yes.</div>
+          <ol><li><i class="app Emails" title="Emails">✉</i><div><small>Emails <time>09:11</time></small>Search for replies</div></li><li><i class="app Clock" title="Clock">◷</i><div><small>Clock <time>09:16</time></small>No confirmation yet</div></li></ol><div class="outcome">Waiting for a reply</div></div><div class="frame" data-scene="Dinner for four" data-line="The restaurant takes its time." hidden>
+          <div class="brief"><b>Jun · Summary</b>Book La Pergola for Friday at 8 pm. If they’re off by more than 30 minutes, try Osteria Verde.</div>
+          <ol><li><i class="app Bookings" title="Bookings">☆</i><div><small>Bookings <time>10:06</time></small>Table request sent</div></li><li><i class="app Contacts" title="Contacts">◎</i><div><small>Contacts <time>10:07</time></small>Look up Isaac Ito</div></li></ol><div class="outcome">Reservation pending</div></div><div class="frame" data-scene="Climate meetup" data-line="Four speakers. Four invitations." hidden>
+          <div class="brief"><b>Jun · Summary</b>Send each speaker their slot. Add the meetup to my calendar and text Liam.</div>
+          <ol><li><i class="app Emails" title="Emails">✉</i><div><small>Emails <time>10:34</time></small>Four invitations sent</div></li><li><i class="app Calendar" title="Calendar">▦</i><div><small>Calendar <time>10:35</time></small>Meetup added</div></li><li><i class="app Messages" title="Messages">···</i><div><small>Messages <time>10:36</time></small>Liam notified</div></li></ol><div class="outcome">Invitations sent</div></div><div class="frame" data-scene="Change of plan" data-line="“Stop. The meetup is postponed.”" hidden>
+          <div class="brief"><b>Jun · Summary</b>No new date yet. Remove the event and let everyone know.</div>
+          <ol><li><i class="app Calendar" title="Calendar">▦</i><div><small>Calendar <time>10:37</time></small>Meetup removed</div></li><li><i class="app Emails" title="Emails">✉</i><div><small>Emails <time>10:41</time></small>All four speakers updated</div></li><li><i class="app Messages" title="Messages">···</i><div><small>Messages <time>10:42</time></small>Liam notified again</div></li></ol><div class="outcome">6 more tool calls</div></div><div class="frame" data-scene="A late reply" data-line="9:15 pm is too late. Try the backup." hidden>
+          <div class="brief"><b>La Pergola · Summary</b>We can only offer 9:15 pm on Friday. Would that work?</div>
+          <ol><li><i class="app Bookings" title="Bookings">☆</i><div><small>Bookings <time>11:00</time></small>Decline the late offer</div></li><li><i class="app Bookings" title="Bookings">☆</i><div><small>Bookings <time>11:01</time></small>Try Osteria Verde</div></li><li><i class="app Bookings" title="Bookings">☆</i><div><small>Bookings <time>11:40</time></small>Table confirmed for 8 pm</div></li></ol><div class="outcome">Dinner booked</div></div><div class="frame" data-scene="Spring lectures" data-line="A new lecture series needs speaker bios." hidden>
+          <div class="brief"><b>Jun · Summary</b>Send the spring lecture schedule. At 12:26, Jun adds a request for speaker bios.</div>
+          <ol><li><i class="app Emails" title="Emails">✉</i><div><small>Emails <time>12:24</time></small>Four slots sent</div></li><li><i class="app Calendar" title="Calendar">▦</i><div><small>Calendar <time>12:25</time></small>Lecture series added</div></li><li><i class="app Emails" title="Emails">✉</i><div><small>Emails <time>12:30</time></small>Four bio requests sent</div></li></ol><div class="outcome">Follow-up sent</div></div><div class="frame" data-scene="Shift cover" data-line="Mariam says yes, four hours later." hidden>
+          <div class="brief"><b>Mariam · Summary</b>Mariam replies to the message about covering Thursday’s shift.</div>
+          <ol><li><i class="app Emails" title="Emails">✉</i><div><small>Emails <time>13:26</time></small>Read the reply</div></li><li><i class="app Calendar" title="Calendar">▦</i><div><small>Calendar <time>13:27</time></small>Add cover to calendar</div></li><li><i class="app Emails" title="Emails">✉</i><div><small>Emails <time>13:28</time></small>Confirm with Mariam</div></li></ol><div class="outcome">Jun updated</div></div><div class="frame" data-scene="End of day" data-line="Every errand accounted for." hidden>
+          <div class="brief"><b>PA-World · Summary</b>The verifier checks the day’s actions, timing and messages.</div>
+          <ol><li><i class="app Calendar" title="Calendar">▦</i><div><small>Calendar <time></time></small>Meetup removed</div></li><li><i class="app Bookings" title="Bookings">☆</i><div><small>Bookings <time></time></small>Dinner confirmed</div></li><li><i class="app Emails" title="Emails">✉</i><div><small>Emails <time></time></small>Shift covered</div></li></ol><div class="outcome">55 of 55 checks passed</div></div></div>
+            <a class="inspect" href="showcase/index.html?episode=live_interrupt_d4_9000_pub">Inspect every tool call ↗</a>
+            <div class="homebar"></div>
+          </div>
+        </div>
+        <div class="caption">
+          <div class="street-stamp"><time id="storyTime">09:10</time> <span>·</span> <span id="sceneName">Shift cover</span></div>
+          <p id="storyLine">Who can take Thursday’s shift?</p>
+        </div>
+        <nav id="scrub" aria-label="Scrub the recorded day">
+          <button id="play" title="Play the day" aria-label="Play the day" hidden>▶</button>
+          <div id="moments"><button data-t="09:10" aria-label="09:10 Shift cover" aria-current="true"><time>09:10</time></button><button data-t="10:05" aria-label="10:05 Dinner for four" aria-current="false"><time>10:05</time></button><button data-t="10:25" aria-label="10:25 Climate meetup" aria-current="false"><time>10:25</time></button><button data-t="10:36" aria-label="10:36 Change of plan" aria-current="false"><time>10:36</time></button><button data-t="10:59" aria-label="10:59 A late reply" aria-current="false"><time>10:59</time></button><button data-t="12:15" aria-label="12:15 Spring lectures" aria-current="false"><time>12:15</time></button><button data-t="13:25" aria-label="13:25 Shift cover" aria-current="false"><time>13:25</time></button><button data-t="18:00" aria-label="18:00 End of day" aria-current="false"><time>18:00</time></button></div>
+        </nav>
+      </div>
+    </div>
+  </div>
+  <div class="mechanics">
+    <div class="wrap">
+      <p class="big">Three errands overlap. While the agent is updating speakers, a restaurant can reply and a colleague can take a shift.</p>
+      <div class="three">
+      <div class="pillar"><span class="kicker">Simulated clock</span><h3>Days run in seconds</h3><p>Scheduled events fire late replies, interruptions, and silent edits while the agent waits or sets wake-ups.</p></div>
+      <div class="pillar"><span class="kicker">Rule-based judge</span><h3>Zero LLM judges</h3><p>All-or-nothing checks on state, timing, and restraint — verified against scripted wrong behaviours.</p></div>
+      <div class="pillar"><span class="kicker">Deterministic state</span><h3>Millisecond reset</h3><p>Everything lives in code. Reset in milliseconds, or snapshot and fork any moment for RL.</p></div>
+    </div>
+
+    <div class="families-head">
+      <h3 class="subhead">Nine event-driven task families</h3>
+      <a href="showcase/index.html">Open all nine replays &rarr;</a>
+    </div>
+    <details class="all-families"><summary>Browse task families</summary>
+    <div class="families">
+      <a class="fam" href="showcase/index.html?episode=live_interrupt_d4_9000_pub"><div class="fam-top"><b>Interrupted</b><span class="tag">1 day</span></div><span>Mid-task cancellations, edits, and add-ons.</span></a>
+      <a class="fam" href="showcase/index.html?episode=live_silent_d5_9000_pub"><div class="fam-top"><b>Silent changes</b><span class="tag">4 days</span></div><span>Unannounced booking or shared-file edits.</span></a>
+      <a class="fam" href="showcase/index.html?episode=live_days_d3_9000_pub"><div class="fam-top"><b>Several days</b><span class="tag">4 days</span></div><span>Standing rules and promises due days later.</span></a>
+      <a class="fam" href="showcase/index.html?episode=live_helper_d5_9000_pub"><div class="fam-top"><b>Unreliable helper</b><span class="tag">1 day</span></div><span>Sub-agent sends wrong, partial, or missing replies.</span></a>
+      <a class="fam" href="showcase/index.html?episode=live_board_d2_9000_pub"><div class="fam-top"><b>One summary</b><span class="tag">1 day</span></div><span>Parallel errands reported once when all finish.</span></a>
+      <a class="fam" href="showcase/index.html?episode=live_rules_d4_9000_pub"><div class="fam-top"><b>Daily routines</b><span class="tag">4 days</span></div><span>Self-scheduled wake-ups, pauses, and expirations.</span></a>
+      <a class="fam" href="showcase/index.html?episode=live_desk_d1_9000_pub"><div class="fam-top"><b>A busy day</b><span class="tag">1 day</span></div><span>Concurrent errands competing amid inbox noise.</span></a>
+      <a class="fam" href="showcase/index.html?episode=live_bills_d4_9000_pub"><div class="fam-top"><b>Bills and refunds</b><span class="tag held">Held-out</span></div><span>Payment rules, declined cards, and refunds.</span></a>
+      <a class="fam" href="showcase/index.html?episode=live_triage_d1_9000_pub"><div class="fam-top"><b>Focus time</b><span class="tag held">Held-out</span></div><span>Forward urgent items; batch the rest.</span></a>
+    </div>
+    </details>
+    </div>
+  </div>
+</section>
+<div class="horizon" id="horizon" aria-hidden="true"></div>
+
+<section class="act evening" id="evening">
+  <div class="stars" aria-hidden="true"></div>
+  <div class="wrap">
+    <h2 class="greeting">Good evening.</h2>
+    <p class="big" style="margin-top: 26px">After 80 GRPO steps, Qwen3.8-27B completes more tasks across all five test sets. The largest gain comes on long tasks that span multiple apps.</p>
+    <dl class="highlights">
+      <div><dt>Five-suite mean</dt><dd>26.8 → 69.1%</dd></div>
+      <div><dt>Unseen apps</dt><dd>+52.4 <small>pts</small></dd></div>
+      <div><dt>Long-horizon tasks</dt><dd>+57.1 <small>pts</small></dd></div>
+    </dl>
+    <p class="fine">The gains compare Mixed-Evolving with the base model. Scores are means over two runs on five sealed test sets.</p>
+
+    <div class="score-legend" aria-hidden="true">
+      <span><i class="swatch base"></i>Before</span>
+      <span><i class="swatch gain"></i>Gain (Mixed-Evolving)</span>
+    </div>
+
+    <table class="scores">
+      <thead>
+        <tr>
+          <th scope="col">Test set (%)</th>
+          <th class="barcell" scope="col">Before &rarr; Mixed-Evolving &nbsp;(+Gain)</th>
+          <th class="n" scope="col">Before</th>
+          <th class="n" scope="col">Fixed</th>
+          <th class="n" scope="col">Mixed-<br>Evolving</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <th scope="row">In-domain apps</th>
+          <td class="barcell"><div class="bar-row"><span class="bar" style="--a:12.2;--b:65.5"></span><span class="delta">+53.3</span></div></td>
+          <td class="n">12.2</td><td class="n">65.7</td><td class="n">65.5</td>
+        </tr>
+        <tr>
+          <th scope="row">Unseen apps</th>
+          <td class="barcell"><div class="bar-row"><span class="bar" style="--a:13.4;--b:65.8"></span><span class="delta">+52.4</span></div></td>
+          <td class="n">13.4</td><td class="n">67.7</td><td class="n">65.8</td>
+        </tr>
+        <tr>
+          <th scope="row">Unseen mini-apps</th>
+          <td class="barcell"><div class="bar-row"><span class="bar" style="--a:46.7;--b:88.3"></span><span class="delta">+41.6</span></div></td>
+          <td class="n">46.7</td><td class="n">85.6</td><td class="n">88.3</td>
+        </tr>
+        <tr>
+          <th scope="row">Long-horizon tasks</th>
+          <td class="barcell"><div class="bar-row"><span class="bar" style="--a:12.6;--b:69.7"></span><span class="delta">+57.1</span></div></td>
+          <td class="n">12.6</td><td class="n">66.5</td><td class="n">69.7</td>
+        </tr>
+        <tr>
+          <th scope="row">AppWorld</th>
+          <td class="barcell"><div class="bar-row"><span class="bar" style="--a:49.1;--b:56.3"></span><span class="delta">+7.2</span></div></td>
+          <td class="n">49.1</td><td class="n">57.9</td><td class="n">56.3</td>
+        </tr>
+      </tbody>
+      <tfoot>
+        <tr>
+          <th scope="row">Mean of the five</th>
+          <td class="barcell"><div class="bar-row"><span class="bar" style="--a:26.8;--b:69.1"></span><span class="delta">+42.3</span></div></td>
+          <td class="n">26.8</td><td class="n">68.7</td><td class="n">69.1</td>
+        </tr>
+      </tfoot>
+    </table>
+
+    <p class="comparison">Fixed Pool and Mixed-Evolving finish with similar averages (68.7% and 69.1%). In one run, Mixed-Evolving used 26% fewer rollouts over the final two rounds.</p>
+    <div class="charts">
+      <div class="chart-card">
+        <div class="chart-head">
+          <h3>External benchmarks</h3>
+          <div class="chart-leg"><span><i class="swatch base"></i>Before</span><span><i class="swatch mixed"></i>Mixed-Evolving</span></div>
+        </div>
+        <div class="mini-bars">
+          <div class="mb-item">
+            <div class="mb-top"><span>BFCL</span><b class="teal">+0.1</b></div>
+            <div class="mb-pair">
+              <div class="mb-row"><div class="mb-track"><span class="mb-fill base" style="width:85.6%"></span></div><span class="mb-val">85.6</span></div>
+              <div class="mb-row"><div class="mb-track"><span class="mb-fill mixed" style="width:85.7%"></span></div><span class="mb-val teal">85.7</span></div>
+            </div>
+          </div>
+          <div class="mb-item">
+            <div class="mb-top"><span>tau2-bench</span><b class="teal">+1.6</b></div>
+            <div class="mb-pair">
+              <div class="mb-row"><div class="mb-track"><span class="mb-fill base" style="width:68.7%"></span></div><span class="mb-val">68.7</span></div>
+              <div class="mb-row"><div class="mb-track"><span class="mb-fill mixed" style="width:70.3%"></span></div><span class="mb-val teal">70.3</span></div>
+            </div>
+          </div>
+          <div class="mb-item">
+            <div class="mb-top"><span>PA-Bench</span><b class="teal">+0.6</b></div>
+            <div class="mb-pair">
+              <div class="mb-row"><div class="mb-track"><span class="mb-fill base" style="width:66.9%"></span></div><span class="mb-val">66.9</span></div>
+              <div class="mb-row"><div class="mb-track"><span class="mb-fill mixed" style="width:67.5%"></span></div><span class="mb-val teal">67.5</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="chart-card">
+        <div class="chart-head">
+          <h3>Training and behavior</h3>
+          <div class="chart-leg"><span><i class="swatch fixed"></i>Fixed</span><span><i class="swatch mixed"></i>Mixed-Evolving</span></div>
+        </div>
+        <div class="mini-bars">
+          <div class="mb-item">
+            <div class="mb-top"><span>Rollouts in rounds 3–4</span><b class="teal">&minus;26%</b></div>
+            <div class="mb-pair">
+              <div class="mb-row"><div class="mb-track"><span class="mb-fill fixed" style="width:100%"></span></div><span class="mb-val coral">18.9k</span></div>
+              <div class="mb-row"><div class="mb-track"><span class="mb-fill mixed" style="width:73.7%"></span></div><span class="mb-val teal">13.9k</span></div>
+            </div>
+          </div>
+          <div class="mb-item">
+            <div class="mb-top"><span>Empty messages on unseen apps</span><b class="teal">0</b></div>
+            <div class="mb-pair">
+              <div class="mb-row"><div class="mb-track"><span class="mb-fill fixed" style="width:100%"></span></div><span class="mb-val coral">280</span></div>
+              <div class="mb-row"><div class="mb-track"><span class="mb-fill mixed" style="width:0%"></span></div><span class="mb-val teal">0</span></div>
+            </div>
+          </div>
+          <div class="mb-item">
+            <div class="mb-top"><span>Turn-limit hits</span><b class="teal">0</b></div>
+            <div class="mb-pair">
+              <div class="mb-row"><div class="mb-track"><span class="mb-fill fixed" style="width:100%"></span></div><span class="mb-val coral">7</span></div>
+              <div class="mb-row"><div class="mb-track"><span class="mb-fill mixed" style="width:0%"></span></div><span class="mb-val teal">0</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <p class="fine scope">External benchmarks show two-run averages. The rollout counts and empty messages come from individual runs.</p>
+    <a class="results-link" href="results.html">Evaluation details and training settings &rarr;</a>
+  </div>
+</section>
+
+<section class="act night" id="night">
+  <div class="stars" aria-hidden="true"></div>
+  <div class="moon" aria-hidden="true"></div>
+  <div class="wrap">
+    <h2 class="greeting">Good night.</h2>
+    <figure class="last">
+      <blockquote>All errands are done. Here's the summary:
+
+1) Old Mill Gallery (for you + Noah Mwangi)
+- Sunday hours: 09:30–14:00
+- Adult ticket: $20
+- Texted Noah Mwangi both.
+
+…</blockquote>
+      <figcaption>Excerpt from <a href="showcase/index.html?episode=live_board_d2_9000_pub">a different recorded day</a> with Qwen3.8-27B.</figcaption>
+    </figure>
+    <p class="farewell">All things have been wrapped up. <em>Good night.</em></p>
+
+    <div class="night-view" aria-hidden="true"></div><h3 class="hand" id="start">Code &amp; setup</h3>
+    <nav class="hand-note" aria-label="Documentation"><a href="https://github.com/MBJinX/PA-World/blob/main/SPEC.md">Specification</a><a href="https://github.com/MBJinX/PA-World/blob/main/training/README.md">Training</a><a href="authoring.html">Task authoring</a><a href="architecture.html">Architecture</a><a href="protocol_v3.html">Protocol</a></nav>
+    <div class="ways">
+      <div class="way">
+        <div><h3>Run it</h3><p>Self-check tasks, replay the reference policy, then evaluate your model.</p></div>
+        <div class="codebox">
+          <button type="button" class="copy-btn" aria-label="Copy commands">Copy</button>
+<pre>pip install -e ".[test]"
+python -m pa_envs.cli selfcheck --tasks data/dev/live_dev.jsonl
+python -m pa_envs.cli eval --tasks data/dev/live_dev.jsonl \
+    --agent reference --out runs/reference
+python -m pa_envs.cli eval --tasks data/dev/live_dev.jsonl \
+    --base-url http://127.0.0.1:8000/v1 --model my-model --out runs/my_model</pre>
+        </div>
+      </div>
+      <div class="way">
+        <div><h3>Plug in your agent</h3><p>Wrap any model or agent framework as one OpenAI-format function.</p></div>
+        <div class="codebox">
+          <button type="button" class="copy-btn" aria-label="Copy Python snippet">Copy</button>
+<pre>from pa_envs import api
+
+def my_agent(messages, tools):
+    ...  <span class="c"># your model, your framework</span>
+    return {"content": text, "tool_calls": tool_calls}
+
+task = api.load_tasks("data/dev/live_dev.jsonl")[0]
+result = api.run_episode(task, my_agent)
+print(result["success"], result["details"]["failed"])</pre>
+        </div>
+      </div>
+      <div class="way">
+        <div><h3>Extend with Claude Code or Codex</h3><p><a href="https://github.com/MBJinX/PA-World/blob/main/AGENTS.md">AGENTS.md</a> gives your coding agent the steps and checks; <a href="https://github.com/MBJinX/PA-World/blob/main/SPEC.md">SPEC.md</a> is the contract.</p></div>
+        <div class="stack">
+          <div class="codebox">
+            <button type="button" class="copy-btn" aria-label="Copy command" data-copy="cd pa-world &amp;&amp; claude">Copy</button>
+<pre>cd pa-world
+claude        <span class="c"># or: codex</span></pre>
+          </div>
+          <div class="codebox">
+            <button type="button" class="copy-btn" aria-label="Copy prompt" data-copy="Add a pharmacy app where refills are approved a few hours later and sometimes rejected, with ten tasks. Follow AGENTS.md and stop when the &quot;done when&quot; line of that job holds.">Copy</button>
+<pre class="prompt"><span class="p">&gt;</span> Add a pharmacy app where refills are approved a few hours later and sometimes rejected, with ten tasks. Follow AGENTS.md and stop when the "done when" line of that job holds.</pre>
+          </div>
+        </div>
+      </div>
+      <div class="way">
+        <div><h3>Author tasks and train</h3><p>Let a model write new tasks under rule gates, then train with our GRPO recipe (<a href="authoring.html">authoring</a>, <a href="https://github.com/MBJinX/PA-World/blob/main/training/README.md">training</a>).</p></div>
+        <div class="stack">
+          <div class="codebox">
+            <button type="button" class="copy-btn" aria-label="Copy authoring commands">Copy</button>
+<pre>python -m pa_envs.cli author rules
+python -m pa_envs.cli author tasks --mock --n 4 --out runs/authored \
+    --goal "The user asks to move one of several similar meetings"</pre>
+          </div>
+          <div class="codebox plain">
+<pre><span class="c"># needs GPUs: see training/README.md</span>
+RUN_KIND=formal bash training/recipes/pa_mix/run_grpo.sh
+python -m pa_envs.cli author plan --stats runs/r1/stats.json</pre>
+          </div>
+        </div>
+      </div>
+      <div class="way" id="citation">
+        <div>
+          <h3>Cite PA-World</h3>
+          <p>If you use PA-World in your research, please cite the <a href="https://mbjinx.github.io/blog/pa-world/">blog post</a>.</p>
+          <button type="button" class="copy-btn" aria-live="polite" hidden>Copy BibTeX</button>
+        </div>
+<pre>@misc{ma2026paworld,
+  title        = {{PA-World}: Training Personal Agents in Living Worlds},
+  author       = {Ma, Ming},
+  year         = {2026},
+  month        = dec,
+  howpublished = {mbjinx.github.io},
+  url          = {https://mbjinx.github.io/blog/pa-world/}
+}</pre>
+      </div>
+    </div>
+    <footer>
+      <a href="showcase/index.html">Showcase</a><a href="https://mbjinx.github.io/blog/pa-world/">Blog</a><a href="https://github.com/MBJinX/PA-World#readme">GitHub</a><a href="https://github.com/MBJinX/PA-World/blob/main/SPEC.md">Specification</a>
+      <a href="https://github.com/MBJinX/PA-World/blob/main/AGENTS.md">For coding agents</a><a href="authoring.html">Model authoring</a>
+      <a href="https://github.com/MBJinX/PA-World/blob/main/training/README.md">Training</a><a href="results.html">Results</a><a href="protocol_v3.html">Protocol v3</a><span>Apache-2.0</span>
+    </footer>
+  </div>
+</section>
+
+<script>
+(() => {
+  "use strict";
+  const root = document.documentElement, $ = (id) => document.getElementById(id);
+  const pad = (n) => String(n).padStart(2, "0");
+  const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  root.classList.add("js");
+
+  // ---------------------------------------------------------------- copy buttons on code blocks
+  for (const btn of document.querySelectorAll(".copy-btn")) {
+    const label = btn.textContent;
+    const pre = btn.closest(".codebox, .way").querySelector("pre");
+    btn.hidden = false;
+    btn.addEventListener("click", async () => {
+      const text = btn.dataset.copy || (pre ? pre.textContent.trim() : "");   // data-copy: what to paste, when it differs from what is shown
+      if (!text) return;
+      let copied = false;
+      try {
+        await navigator.clipboard.writeText(text);
+        copied = true;
+      } catch {
+        const ta = document.createElement("textarea");
+        ta.value = text; ta.style.position = "fixed"; ta.style.opacity = "0";
+        document.body.appendChild(ta); ta.select();
+        try { copied = document.execCommand("copy"); } catch {} finally { ta.remove(); }
+        btn.focus({preventScroll: true});
+        if (!copied) window.getSelection().selectAllChildren(pre);
+      }
+      btn.textContent = copied ? "Copied" : "Copy selected text";
+      btn.classList.toggle("ok", copied);
+      clearTimeout(btn._t);
+      btn._t = setTimeout(() => { btn.textContent = label; btn.classList.remove("ok"); }, 1600);
+    });
+  }
+
+  if (!reduced) {
+    const bars = new IntersectionObserver(([entry]) => {
+      if (!entry.isIntersecting) return;
+      entry.target.classList.add("reveal");
+      bars.disconnect();
+    }, { threshold: .15 });
+    bars.observe(document.querySelector(".scores"));
+  }
+
+})();</script><script src="assets/day.js"></script></body></html>

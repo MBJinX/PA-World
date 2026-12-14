@@ -1,0 +1,259 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PA-World · Results</title><link rel="icon" href="assets/logo.svg"><style>body{margin:auto;max-width:920px;padding:42px 5vw;color:#19243a;font:16px/1.65 system-ui;overflow-wrap:anywhere}
+a{color:#245e83;text-underline-offset:3px}h1,h2,h3{font-family:Georgia,serif;line-height:1.15}h1{font-size:clamp(38px,5vw,58px)}h2{margin-top:2em}
+pre,table{display:block;overflow:auto;padding:14px;background:#f6f8ff;border-radius:10px}td,th{padding:6px;text-align:left}img{max-width:100%}nav a{white-space:nowrap}</style>
+<nav><a href="index.html">← PA-World</a>　<a href="architecture.html">Architecture</a>　<a href="authoring.html">Task authoring</a>　<a href="protocol_v3.html">Protocol</a>　<a href="results.html">Results</a></nav><h1 id="results">Results</h1>
+<p>All scores are task pass rates (%) on held-out test sets sealed before training, evaluated under <a href="protocol_v3.html">protocol v3</a>. The sealed sets are not part of this release; the public development set is <a href="https://github.com/MBJinX/PA-World/blob/main/data/dev/README.md"><code>data/dev/</code></a>. Every Stage-1 and Stage-2 recipe is run with two random seeds.</p>
+<h2 id="key-findings">Key findings</h2>
+<ol>
+<li><strong>Static training does not fix dynamic habits — event-driven RL does.</strong>
+   Before training in PA-World, strong function-calling models fail in opposite ways: <code>Qwen3.8-27B</code> is too quiet (fails to report required facts <strong>40.0%</strong> of the time), while <code>Qwen3.5-35B-A3B</code> is too chatty (<strong>18.0</strong> user messages per episode). Training 80 GRPO steps on static tasks barely moves either habit (<code>40.2%</code> and <code>16.6</code> messages). Training 80 steps in PA-World fixes both: silent failures drop <strong>40.0% → 5.3%</strong> and chatter drops <strong>18.0 → 3.3</strong> messages per episode.</li>
+<li><strong>Gains transfer across unseen apps, unseen task families, and external suites.</strong>
+   On Stage 2 (<code>Qwen3.8-27B</code>, zero external training tasks), the five-set mean climbs <strong>26.8% → 69.1%</strong> (+42.3 pts), including <strong>+52.4 pts</strong> on unseen everyday apps, <strong>+57.1 pts</strong> on long cross-app workflows, and <strong>+7–9 pts</strong> zero-shot on AppWorld. General skills stay intact on BFCL, tau2-bench, and PA-Bench.</li>
+<li><strong>Fixed pool and Mixed-Evolving tie on headline score, but differ sharply in training dynamics.</strong>
+   Both reach ~69% on the five-set mean (<code>68.7</code> vs <code>69.1</code>, difference <code>0.5 ± 0.9</code> SE). Yet in the last two rounds of seed 2, Fixed pool needed <strong>18,880</strong> rollouts vs <strong>13,920</strong> for Mixed-Evolving (about half of fixed groups all-passed and yielded zero gradient), had wider seed spread (<code>8.0</code> vs <code>5.5</code> pts), and one fixed seed developed a habit of sending <strong>280</strong> empty user messages on Unseen APPs (Mixed-Evolving: <strong>0</strong>, and <strong>0</strong> turn-limit truncations on long flows vs <code>42</code> base / <code>7</code> fixed).</li>
+<li><strong>Hard-Only training makes the model lopsided.</strong>
+   In a separate 60-step run, training from step 20 only on tasks the model has not yet mastered drops Unseen APPs by <strong>14.0 points</strong> against its control while lifting Long-horizon by <strong>7.7</strong> (<a href="#hard-only-ablation">Hard-Only ablation</a>). On its own training tasks, the share of episodes that hit a tool error and still pass falls from <strong>77%</strong> (steps 16–20) to <strong>52%</strong> (steps 51–55).</li>
+</ol>
+<hr />
+<h2 id="stage-2-main-results-qwen38-27b-model-authored-pool">Stage 2: Main results (<code>Qwen3.8-27B</code>, model-authored pool)</h2>
+<p><strong>Setup.</strong> 80 GRPO steps (4 rounds × 20), 20 tasks × 8 rollouts/step, constant LR per round (<code>1e-6 → 8e-7 → 4e-7 → 3e-7</code>), zero external training tasks, dynamic group resampling (up to 4 batches/step). Evaluated checkpoints are the weight average of steps 72, 76, and 80. Full launch settings are in <a href="https://github.com/MBJinX/PA-World/blob/main/training/README.md"><code>training/README.md</code></a>.</p>
+<p>Both recipes start from a 610-task pool (120 multi-day event-driven tasks + 490 gated single-day/conflict tasks on model-written mini-apps), drawing 80 tasks per round:
+- <strong>Fixed:</strong> all 80 tasks drawn from the initial pool.
+- <strong>Mixed-Evolving:</strong> 64 tasks from the initial pool + 16 new harder tasks written each round from aggregate training failures and filtered to the <code>0.25–0.75</code> pass-rate window (<a href="authoring.html"><code>docs/authoring.md</code></a>).</p>
+<h3 id="five-sealed-test-sets">Five sealed test sets</h3>
+<table>
+<thead>
+<tr>
+<th>Test set (tasks × attempts)</th>
+<th style="text-align: right;">Base</th>
+<th style="text-align: right;">Fixed (s1 / s2 = mean)</th>
+<th style="text-align: right;">Mixed-Evolving (s1 / s2 = mean)</th>
+<th style="text-align: right;">Diff ± SE</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>In-domain APPs (100 × 3)</td>
+<td style="text-align: right;">12.2</td>
+<td style="text-align: right;">58.0 / 73.3 = <strong>65.7</strong></td>
+<td style="text-align: right;">60.7 / 70.3 = <strong>65.5</strong></td>
+<td style="text-align: right;">-0.2 ± 2.4</td>
+</tr>
+<tr>
+<td>Unseen APPs (100 × 3)</td>
+<td style="text-align: right;">13.4</td>
+<td style="text-align: right;">58.3 / 77.0 = <strong>67.7</strong></td>
+<td style="text-align: right;">63.0 / 68.7 = <strong>65.8</strong></td>
+<td style="text-align: right;">-1.8 ± 2.3</td>
+</tr>
+<tr>
+<td>Unseen mini-APPs (60 × 3)</td>
+<td style="text-align: right;">46.7</td>
+<td style="text-align: right;">84.4 / 86.7 = <strong>85.6</strong></td>
+<td style="text-align: right;">87.2 / 89.4 = <strong>88.3</strong></td>
+<td style="text-align: right;">+2.8 ± 1.8</td>
+</tr>
+<tr>
+<td>Long-horizon Multi-APPs Task (82 × 3)</td>
+<td style="text-align: right;">12.6</td>
+<td style="text-align: right;">65.4 / 67.5 = <strong>66.5</strong></td>
+<td style="text-align: right;">64.2 / 75.2 = <strong>69.7</strong></td>
+<td style="text-align: right;">+3.3 ± 2.6</td>
+</tr>
+<tr>
+<td>AppWorld (585 × 1)</td>
+<td style="text-align: right;">49.1</td>
+<td style="text-align: right;">57.1 / 58.8 = <strong>57.9</strong></td>
+<td style="text-align: right;">56.8 / 55.9 = <strong>56.3</strong></td>
+<td style="text-align: right;">-1.6 ± 1.1</td>
+</tr>
+<tr>
+<td><strong>Mean of the five</strong></td>
+<td style="text-align: right;"><strong>26.8</strong></td>
+<td style="text-align: right;">64.7 / 72.7 = <strong>68.7</strong></td>
+<td style="text-align: right;">66.4 / 71.9 = <strong>69.1</strong></td>
+<td style="text-align: right;"><strong>+0.5 ± 0.9</strong></td>
+</tr>
+</tbody>
+</table>
+<p>Every Stage-2 run finished with 0 infrastructure errors and 0 context overflows. AppWorld peaks around step 40 (<code>56–58%</code>) and plateaus thereafter while internal scores keep climbing.</p>
+<h3 id="external-benchmarks-zero-shot-two-seed-means">External benchmarks (zero-shot, two-seed means)</h3>
+<table>
+<thead>
+<tr>
+<th>Benchmark</th>
+<th style="text-align: right;">Base</th>
+<th style="text-align: right;">Fixed</th>
+<th style="text-align: right;">Mixed-Evolving</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>BFCL, 7 categories (1350)</td>
+<td style="text-align: right;">85.6</td>
+<td style="text-align: right;">86.3</td>
+<td style="text-align: right;">85.7</td>
+</tr>
+<tr>
+<td>tau2-bench verified (278)</td>
+<td style="text-align: right;">68.7</td>
+<td style="text-align: right;">70.9</td>
+<td style="text-align: right;">70.3</td>
+</tr>
+<tr>
+<td><a href="https://tongyi-mai.github.io/MobilePA-Bench/">PA-Bench</a>, weighted total (1905)</td>
+<td style="text-align: right;">66.9</td>
+<td style="text-align: right;">66.9</td>
+<td style="text-align: right;">67.5</td>
+</tr>
+<tr>
+<td>Gaia2, 5 configs (200)</td>
+<td style="text-align: right;">7.5</td>
+<td style="text-align: right;">6.8</td>
+<td style="text-align: right;">7.0</td>
+</tr>
+</tbody>
+</table>
+<p>Each external benchmark uses its own standard evaluation settings, identical across all models in a row (BFCL: thinking on, <code>T=0.001</code>; tau2-bench: thinking off, <code>T=0.7</code>, <code>gpt-4.1</code> user; PA-Bench: thinking on, <code>T=1.0</code>, two LLM judges; Gaia2: thinking off, <code>T=0.7</code>, <code>gpt-4.1</code> judge).</p>
+<h3 id="hard-only-ablation">Hard-Only ablation</h3>
+<p><strong>Setup.</strong> A separate 60-step run, two seeds, scored on the weight average of steps 52, 56, and 60. From step 20, Hard-Only trains on a 40-task pool refreshed every 10 steps: tasks the model has mastered (training pass rate of 75% or more) are dropped, unmastered ones stay, and the gaps are filled with newly written harder tasks and ones set aside earlier. Its control keeps 20-step rounds with the same new apps and the same number of new tasks, drawn without probing the model or reading its training failures. This control is not the Fixed column above.</p>
+<table>
+<thead>
+<tr>
+<th>Test set (tasks × attempts)</th>
+<th style="text-align: right;">Control (s1 / s2 = mean)</th>
+<th style="text-align: right;">Hard-Only (s1 / s2 = mean)</th>
+<th style="text-align: right;">Diff ± SE</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Unseen APPs (100 × 3)</td>
+<td style="text-align: right;">70.0 / 67.3 = <strong>68.7</strong></td>
+<td style="text-align: right;">52.7 / 56.7 = <strong>54.7</strong></td>
+<td style="text-align: right;">-14.0 ± 2.8</td>
+</tr>
+<tr>
+<td>Long-horizon Multi-APPs Task (82 × 3)</td>
+<td style="text-align: right;">57.7 / 61.8 = <strong>59.8</strong></td>
+<td style="text-align: right;">67.1 / 67.9 = <strong>67.5</strong></td>
+<td style="text-align: right;">+7.7 ± 3.0</td>
+</tr>
+<tr>
+<td><strong>Mean of the five</strong></td>
+<td style="text-align: right;">64.9 / 68.0 = <strong>66.4</strong></td>
+<td style="text-align: right;">64.1 / 66.6 = <strong>65.3</strong></td>
+<td style="text-align: right;"><strong>-1.1</strong></td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2 id="stage-1-two-model-baseline-rule-based-refresh">Stage 1: Two-model baseline (rule-based refresh)</h2>
+<p><strong>Setup.</strong> 80 GRPO steps, 16 tasks × 8 rollouts/step, <code>LR=1e-6</code>, no KL term, protocol v3. Pool mix: ~120 event-driven tasks (7 of 9 families), ~80 external long-horizon tasks (LegoEnv, Automation-Pro, and the AppWorld train split; not redistributed here), and 74 function-calling samples. Every 20 steps a fixed rule adjusted task difficulty and added 8 tasks to the weakest family.</p>
+<p>Columns show Base → Trained (seed 1 / seed 2):</p>
+<table>
+<thead>
+<tr>
+<th>Test set (tasks × attempts)</th>
+<th style="text-align: right;">Qwen3.8-27B</th>
+<th style="text-align: right;">Qwen3.5-35B-A3B</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Event-driven + external long-horizon (139 × 5)</td>
+<td style="text-align: right;">37.3 → <strong>77.0 / 77.4</strong></td>
+<td style="text-align: right;">17.5 → <strong>50.8 / 46.9</strong></td>
+</tr>
+<tr>
+<td>Two held-out event-driven families (48 × 5)</td>
+<td style="text-align: right;">42.5 → <strong>85.8 / 82.9</strong></td>
+<td style="text-align: right;">5.8 → <strong>75.8 / 66.7</strong></td>
+</tr>
+<tr>
+<td>AppWorld test, 256K rerun on overflows (288 × 1)</td>
+<td style="text-align: right;">53.5 → <strong>68.2</strong> (mean)</td>
+<td style="text-align: right;">38.5 → <strong>45.5</strong> (s1)</td>
+</tr>
+<tr>
+<td>AppWorld test_challenge subset (120 × 1)</td>
+<td style="text-align: right;">39.2 → <strong>51.2</strong> (mean)</td>
+<td style="text-align: right;">—</td>
+</tr>
+<tr>
+<td>BFCL, 7 categories (1350 × 1)</td>
+<td style="text-align: right;">85.6 → 85.8 / 85.9</td>
+<td style="text-align: right;">87.3 → 88.0 / 87.4</td>
+</tr>
+<tr>
+<td>tau2-bench / PAST-Bench (s1)</td>
+<td style="text-align: right;">68.7 / 75.1 → 69.1 / 76.0</td>
+<td style="text-align: right;">87.1 / 65.9 → 88.1 / 66.9</td>
+</tr>
+<tr>
+<td>Earlier static multi-app tasks (36 × 5)</td>
+<td style="text-align: right;">83.9 → 85.6 / 81.1</td>
+<td style="text-align: right;">76.1 → 67.2 / 59.4</td>
+</tr>
+</tbody>
+</table>
+<p>Notes:
+- <strong>Static-only ablation (1 seed):</strong> training the same recipe without event-driven tasks reaches only <code>50.6</code> (<code>Qwen3.8-27B</code>) and <code>20.6</code> (<code>Qwen3.5-35B-A3B</code>) on row 1.
+- <strong>Pool refresh gain:</strong> on the two held-out event-driven families, rule-based refresh outperforms a fixed Stage-1 pool by <strong>+5.8 pts</strong> (<code>Qwen3.8-27B</code>) and <strong>+13.5 pts</strong> (<code>Qwen3.5-35B-A3B</code>).
+- <strong>65K window strict AppWorld count:</strong> counting &gt;65K episodes as failed gives <code>52.1 → 66.3 / 68.4</code> (<code>27B</code>), <code>38.5 → 45.1 / 42.0</code> (<code>35B</code>), and <code>35.8 → 49.2 / 49.2</code> (<code>27B</code> challenge).
+- <strong><code>Qwen3.5-35B-A3B</code> static drop:</strong> the trained model carries over proactive user-reporting into static tools that lack <code>send_message_to_user</code> (triggering extra emails). Mixing ~20% static tasks back restores it to <code>74.4</code> (1 seed).</p>
+<hr />
+<h2 id="public-development-set-datadevlive_devjsonl">Public development set (<code>data/dev/live_dev.jsonl</code>)</h2>
+<p>Stage-1 trained <code>Qwen3.8-27B</code> (seed 1, step 80) on the 54 public dev tasks × 3 attempts (0 errors, 0 context overflows): <strong>145 / 162 = 89.5%</strong> (53 of 54 tasks passed at least once; 91.3% on the 7 train families, 83.3% on the 2 held-out families). The episodes in <a href="showcase/index.html"><code>docs/showcase/</code></a> come from this run.</p>
+<table>
+<thead>
+<tr>
+<th>Family</th>
+<th style="text-align: right;">Passed</th>
+<th></th>
+<th>Family</th>
+<th style="text-align: right;">Passed</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>live_days</code></td>
+<td style="text-align: right;">17 / 18</td>
+<td></td>
+<td><code>live_rules</code></td>
+<td style="text-align: right;">18 / 18</td>
+</tr>
+<tr>
+<td><code>live_desk</code></td>
+<td style="text-align: right;">13 / 18</td>
+<td></td>
+<td><code>live_board</code></td>
+<td style="text-align: right;">18 / 18</td>
+</tr>
+<tr>
+<td><code>live_interrupt</code></td>
+<td style="text-align: right;">15 / 18</td>
+<td></td>
+<td><code>live_bills</code> (held-out)</td>
+<td style="text-align: right;">18 / 18</td>
+</tr>
+<tr>
+<td><code>live_silent</code></td>
+<td style="text-align: right;">17 / 18</td>
+<td></td>
+<td><code>live_triage</code> (held-out)</td>
+<td style="text-align: right;">12 / 18</td>
+</tr>
+<tr>
+<td><code>live_helper</code></td>
+<td style="text-align: right;">17 / 18</td>
+<td></td>
+<td></td>
+<td style="text-align: right;"></td>
+</tr>
+</tbody>
+</table>
+<pre><code class="language-bash">python -m pa_envs.cli eval --tasks data/dev/live_dev.jsonl --base-url &lt;url&gt;/v1 --model &lt;served-name&gt; \
+    --k 3 --workers 12 --session-log --out runs/trained
+</code></pre></html>

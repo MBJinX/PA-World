@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "pa-world"
+version = "0.1.0"
+description = "PA-World: resettable, event-driven personal-agent environments for training and evaluating agents"
+readme = "README.md"
+requires-python = ">=3.12"
+license = { text = "Apache-2.0" }
+dependencies = [
+    "meta-agents-research-environments==1.2.0",
+]
+
+[project.optional-dependencies]
+test = ["pytest>=8"]
+
+[project.scripts]
+pa-world = "pa_envs.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["pa_envs*"]
+
+[tool.setuptools.package-data]
+"*" = ["*.env", "*.json", "*.md", "*.tmpl", "*.txt"]

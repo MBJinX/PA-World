@@ -1,0 +1,2 @@
+SKILL: THE APP'S OWN SCHEMA AND RULES (for tasks on an app with its own records and states).
+The task can only be done right by following THIS app's field names, enumerations, record codes and status state machine: a record must pass through an intermediate status first; a value must be one of the app's enum codes, not a natural-language synonym; a rule stated in a record or in the instruction decides which record qualifies. The reference plan reads the relevant records first, then writes with the exact codes and states. Do not rely on generic email / calendar habits.

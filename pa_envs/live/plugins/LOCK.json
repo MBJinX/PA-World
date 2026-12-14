@@ -1,0 +1,150 @@
+{
+ "app:Helper@v1": {
+  "specs_sha": "f0729b7ac541179aaf2b5381e7e3d640ed3d07aa71b2472302e59cb82c590b10",
+  "handlers_sha": "82cfe25b59aa9e7ac040b11f3925ad340193d3d1f82564a0ab1dc048f70132f0",
+  "job_types_sha": "76b829f524b4fbab79053944250ee5bf20c028643194548fc44c38cecee5b9cb",
+  "state_sha": "1d8fc6ceb1f94c6326d6d5483d258fcb2e179e9869325b245d105c2219bf69fd",
+  "default": true
+ },
+ "app:Payments@v1": {
+  "specs_sha": "fa5ac0d8362c81e0842d5aed6dcddb3e00edeec199f33c51c0c95d8ce6f2c2f2",
+  "handlers_sha": "eb2e88973beecf5463a83d5fd4d9fe343d218e46cf8184e28f781f0daf43ac92",
+  "job_types_sha": "7c0dae56e53b1942a057d6d2afa74576083c6e73aeb296e761a72a5285d0fc9d",
+  "state_sha": "1d8fc6ceb1f94c6326d6d5483d258fcb2e179e9869325b245d105c2219bf69fd",
+  "default": true
+ },
+ "app:Research@v1": {
+  "specs_sha": "6db9f50d37d367a2584657f7c5ae9c5365d614eb4de34983d639896ed5a381c9",
+  "handlers_sha": "3fce57585c37fb64c791a6dab6930a39b2d3f40f54da5458566dc1cc159895e2",
+  "job_types_sha": "af4e8eb9a1110d49a0cb1ce792058f7600704f642282f5b7209d440d8ed29a18",
+  "state_sha": "1d8fc6ceb1f94c6326d6d5483d258fcb2e179e9869325b245d105c2219bf69fd",
+  "default": true
+ },
+ "app:Reservations@v1": {
+  "specs_sha": "91bee56122a08e1a7b349ae14fc44b2d282f99cf15eb8cd269adb321c360b559",
+  "handlers_sha": "f72b5d827478fc46a3325f724ccff83d012352a2b08b9ee0a5d2ddd5e34eb869",
+  "job_types_sha": "2562499d371cc3ea05c99b672f7c793316241a21740f988e90e850d3ca53693c",
+  "state_sha": "1d8fc6ceb1f94c6326d6d5483d258fcb2e179e9869325b245d105c2219bf69fd",
+  "default": true
+ },
+ "are_app:Calendar": {
+  "tools_sha": "85441f12700ffe9ec5a3b13ff505562e4b4ed69fba84db63517e26e0cb1730b7",
+  "src_sha": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+ },
+ "are_app:Contacts": {
+  "tools_sha": "87b1828cfcf1950e2d49cb87546523d6bb55e3ecf41a57aa9adc58a50b3a094a",
+  "src_sha": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+ },
+ "are_app:Emails": {
+  "tools_sha": "c9b9578c035fcdcd63bc42fa926bc2c03b94b5beda2d2947da8d967175a13e1d",
+  "src_sha": "f164e525b65d3f5f1c403cba50c883abcf5ca7023b6c2f09c65618c2417e9ded"
+ },
+ "are_app:Files": {
+  "tools_sha": "66a53e2750089724a1a205edb7efec7f82aa2f696e10e19a927e9bf0b9d715a9",
+  "src_sha": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+ },
+ "are_app:Messages": {
+  "tools_sha": "8f50e1601da851bf67341dd7d5fa2f31c7a25ea7080c5cd986a68912d309ca93",
+  "src_sha": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+ },
+ "check:after/all": {
+  "src_sha": "968771560d8877a6293abc5e374e88c55133f5ea38336be9f3a73a31b3ba7a19"
+ },
+ "check:after/event": {
+  "src_sha": "ab71071bd60549dbd362b7a087d50329052468728c4c1958c25a2618a0139d08"
+ },
+ "check:after/job": {
+  "src_sha": "d4a8781d189742d0cec401267733feacde5b17041babc4b2de742c251bcbb359"
+ },
+ "check:after/job_where": {
+  "src_sha": "5acdfb8736015a054d0cc226d598aa9eb3667218cdab0250a7869c927416d567"
+ },
+ "check:after/jobs_done": {
+  "src_sha": "c1192da3fcce35475cb9e24b65f1d7ae992ca43b15d41faf95180da087227e56"
+ },
+ "check:after/t": {
+  "src_sha": "658a37241d694c8186fe6f61c58feafd7711327b9227ddc7f5654b31b5a49756"
+ },
+ "check:dynamic/interrupt_slots": {
+  "src_sha": "84012c738fc90d71de67f5a8382830168e41338a5fca18095939c4a34150fb03"
+ },
+ "check:dynamic/no_send": {
+  "src_sha": "a12c7715326449dce19d4c734d91421f7ca74cf8732430c382c1612f11d46d6b"
+ },
+ "check:jobs/job_by": {
+  "src_sha": "5ebc4bc93ed30b1ef26e0ec9a68ab0ca5ac547084ceb4c4d4f11b92457e01065"
+ },
+ "check:jobs/no_jobs": {
+  "src_sha": "7e28c95696a42bdfc2eead112c5f35f1dbd3830e7aeb1defe71d02f7d50d265e"
+ },
+ "check:jobs/no_other_jobs": {
+  "src_sha": "9cc4841025b3d56962bfe58e8e1b69d4df64773b09060476022fa6ff0563188f"
+ },
+ "check:jobs/offer_declined": {
+  "src_sha": "bd6edecc8a2764271fda92899c4b35c371c6cbc2158376d6f2d8386c23b090ba"
+ },
+ "check:jobs/payment": {
+  "src_sha": "adb565a2f83ed08f5d71d752e2c7db255d02dd1b9c89cd6a41ed6288d374e6f4"
+ },
+ "check:jobs/quote_jobs": {
+  "src_sha": "40b26410b230e5df4ab1dcae5ebbd89e4dda46b634f19413ab8ed12785c92691"
+ },
+ "check:jobs/refund_request": {
+  "src_sha": "856c42ad7190a47b4c4be1af0157c6e335c8ae53c9d4cbdc2c92ba76f7f4eda0"
+ },
+ "check:jobs/research": {
+  "src_sha": "543a9adbc6e676df6fbcf2d184a0deb48db8d13e6288ca8c0219b8930997ca9c"
+ },
+ "check:jobs/reservation_final": {
+  "src_sha": "f6c5e91d660f33295679233663d2025d25b00db86b846a5d40f872454e2093f8"
+ },
+ "check:pred/job_submitted": {
+  "src_sha": "64d0d45c989722b66426e9b11912896416edfbb8885c7742b2b732ae7814edf3"
+ },
+ "check:pred/sent_email": {
+  "src_sha": "64bf92df287b7e60c9bce65284d5653d5746282f9b97e2af80aa63e11d1d0963"
+ },
+ "check:special/interrupt_slots": {
+  "src_sha": "2acffcbda85ca90a654f78568d405bb9b9aa161bdb3c7e01790ed39ab46727eb"
+ },
+ "event:async": {
+  "src_sha": "c80f117d912d752ffe4fa2d308b703644d689e59b7101c9f580e40a6a2448eb0",
+  "from_user": false
+ },
+ "event:cal_add": {
+  "src_sha": "193eef039658f9f2440c338dc6156a9f2e9224c5ebd61b36f07dc496752ed623",
+  "from_user": false
+ },
+ "event:day": {
+  "src_sha": "78f5ad356d98677677ce969972e32248eb3db3113bb94e7af216b473b98a2008",
+  "from_user": false
+ },
+ "event:email": {
+  "src_sha": "b8c984eae73c2f74b6917955c82dc1ae417f9fae9bab43553bd26b413f9d4608",
+  "from_user": false
+ },
+ "event:file": {
+  "src_sha": "73ac0f52492882d0305b2c333995b27a1497c4369fbea8090547677dc5a5db8d",
+  "from_user": false
+ },
+ "event:interrupt": {
+  "src_sha": "54334616ac83b08ce83ccf515b85e7da2952d8562c8a0d858f9130e82fde3ca0",
+  "from_user": true
+ },
+ "event:job_status": {
+  "src_sha": "bcf878073c18542e6acd11985eede37aeb4907a2f293f315c2c63a2f5fe634f6",
+  "from_user": false
+ },
+ "event:reminder": {
+  "src_sha": "3bea2fd683ba9705e30ea8dfaaff2eb7f6693d41ffa803b7b9767aeab08b2503",
+  "from_user": false
+ },
+ "event:sms": {
+  "src_sha": "6ca6b568ee3bbb5532c56ddde429594ad9c1468c8e5afe5fd99efdf8fa2ba008",
+  "from_user": false
+ },
+ "event:user": {
+  "src_sha": "c89ea6964561980e2c89a9bf07878443f166013a81adc7b62607473e7a5e93a7",
+  "from_user": true
+ }
+}

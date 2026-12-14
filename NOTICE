@@ -1,0 +1,24 @@
+PA-World (Python package: pa_envs)
+Copyright 2026 The PA-World authors
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+Third-party software used at run time (not redistributed in this repository):
+
+* Meta Agents Research Environments (ARE), https://github.com/facebookresearch/meta-agents-research-environments
+  Installed from PyPI as `meta-agents-research-environments==1.2.0`. MIT License,
+  Copyright (c) Meta Platforms, Inc. and affiliates.
+  We import ARE's Calendar, Contacts, Email, Messaging and sandbox file-system apps; no ARE source file is copied
+  here and no Gaia2 data is included.
+
+Third-party software redistributed in this repository:
+
+* verl, https://github.com/volcengine/verl, in `training/verl/`.
+  Apache License, Version 2.0 (`training/verl/LICENSE`); Copyright 2023-2024 Bytedance Ltd. and/or its affiliates
+  (`training/verl/Notice.txt`). Copied from commit e9618406de5bad40041d7612554e465ec2003ec1. The files we changed
+  or added are listed, with what was changed, in `training/verl/PA_WORLD_CHANGES.md`; every other file is
+  identical to that commit.
+
+Data: development tasks in `data/dev/` are generated deterministically by `scripts/make_dev_set.py`; starter tasks
+in `data/starter/` are LLM-drafted synthetic blueprints verified by execution. All names, e-mail addresses, phone
+numbers and companies are synthetic. No third-party benchmark data is included.

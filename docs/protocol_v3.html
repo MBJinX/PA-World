@@ -1,0 +1,85 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PA-World · Protocol V3</title><link rel="icon" href="assets/logo.svg"><style>body{margin:auto;max-width:920px;padding:42px 5vw;color:#19243a;font:16px/1.65 system-ui;overflow-wrap:anywhere}
+a{color:#245e83;text-underline-offset:3px}h1,h2,h3{font-family:Georgia,serif;line-height:1.15}h1{font-size:clamp(38px,5vw,58px)}h2{margin-top:2em}
+pre,table{display:block;overflow:auto;padding:14px;background:#f6f8ff;border-radius:10px}td,th{padding:6px;text-align:left}img{max-width:100%}nav a{white-space:nowrap}</style>
+<nav><a href="index.html">← PA-World</a>　<a href="architecture.html">Architecture</a>　<a href="authoring.html">Task authoring</a>　<a href="protocol_v3.html">Protocol</a>　<a href="results.html">Results</a></nav><h1 id="protocol-v3-one-setting-for-training-and-evaluation">Protocol v3: one setting for training and evaluation</h1>
+<p>All numbers we report were produced with the same interaction protocol on both sides (RL rollouts and evaluation).
+The values live in one file, <a href="https://github.com/MBJinX/PA-World/blob/main/pa_envs/protocol_v3.env"><code>pa_envs/protocol_v3.env</code></a>, read by
+<code>pa_envs.protocol.load_protocol("v3")</code>. Changing any value means defining a new protocol (v4), never editing v3.</p>
+<table>
+<thead>
+<tr>
+<th>key</th>
+<th>v3 value</th>
+<th>meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>PA_POOL_TOOLS</code></td>
+<td><code>task</code></td>
+<td>tool list is cut per task: the five standard apps + apps the task uses, at most 40 tools</td>
+</tr>
+<tr>
+<td><code>PA_MAX_TOOL_RESPONSE_CHARS</code></td>
+<td>8000</td>
+<td>longer tool outputs are cut in the middle</td>
+</tr>
+<tr>
+<td><code>PA_MAX_PARALLEL_CALLS</code></td>
+<td>8</td>
+<td>tool calls beyond 8 in one assistant turn are not executed and return an error</td>
+</tr>
+<tr>
+<td><code>PA_PER_TURN_TOKENS</code></td>
+<td>2048</td>
+<td>generation budget per assistant turn</td>
+</tr>
+<tr>
+<td><code>PA_LIVE_TURNS_RULE</code></td>
+<td><code>gold_wake</code></td>
+<td>turn budget of an event-driven task = max(30, 2 x (reference tool calls + wake-ups) + 10)</td>
+</tr>
+<tr>
+<td><code>PA_LIVE_TEXT_WITH_WAIT</code></td>
+<td><code>drop</code></td>
+<td>text written next to <code>wait</code> / <code>set_wakeup</code> in the same message is <strong>not</strong> delivered to the user; to talk to the user, call <code>send_message_to_user</code> or reply with plain text</td>
+</tr>
+<tr>
+<td><code>PA_LIVE_SYSTEM_PROMPT_MODE</code></td>
+<td><code>env</code></td>
+<td>event-driven tasks use the system prompt that comes with the task</td>
+</tr>
+<tr>
+<td><code>PA_CTX_MODE</code></td>
+<td><code>clear_tool</code></td>
+<td>context management: when the prompt reaches 75% of the window, tool outputs older than the 5 most recent and longer than 200 characters are replaced by a one-line placeholder</td>
+</tr>
+<tr>
+<td><code>PA_EVAL_WINDOW</code></td>
+<td>65536</td>
+<td>evaluation context window (tokens). If the next turn does not fit, the episode stops as <code>over_ctx</code> and counts as a failure</td>
+</tr>
+<tr>
+<td><code>PA_EVAL_TEMPERATURE</code></td>
+<td>0.7</td>
+<td>sampling temperature at evaluation (RL rollouts used 1.0)</td>
+</tr>
+<tr>
+<td><code>PA_THINKING</code></td>
+<td><code>off</code></td>
+<td>thinking mode off on both sides (<code>chat_template_kwargs.enable_thinking = false</code>)</td>
+</tr>
+</tbody>
+</table>
+<p>Scoring rules:</p>
+<ul>
+<li>An episode scores 1 only if every check passes ("done, and nothing done wrong"); otherwise 0.</li>
+<li>Errors (endpoint failure, environment exception) and context overflow count as failures and stay in the
+  denominator; report their counts separately.</li>
+<li>Before comparing two numbers, make sure both were produced with the same protocol and the same thinking switch.
+  (We once lost two conclusions because the baseline ran with thinking off and the trained model with thinking on.)</li>
+</ul>
+<p>What <code>python -m pa_envs.cli eval</code> changes on request: <code>--window</code> (if your server has a smaller context, e.g. 32768;
+report it), <code>--temperature</code>, and <code>--no-template-kwargs</code> (drops <code>chat_template_kwargs</code> for endpoints that reject it;
+then thinking is whatever your endpoint defaults to - report it).</p></html>
